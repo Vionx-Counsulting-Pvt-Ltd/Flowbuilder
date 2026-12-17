@@ -4,16 +4,18 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "export NODE_ENV=development && pnpm run build && pnpm run start",
+    "dev": "export NODE_ENV=development && pnpm run build && node --env-file-if-exists=../../.env --enable-source-maps ./dist/index.mjs",
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
-    "test": "tsx --test src/routes/flowbuilder.test.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "test": "node --env-file-if-exists=../../.env --import tsx --test src/routes/flowbuilder.test.ts src/lib/s3ObjectStorage.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:all": "node --env-file-if-exists=../../.env --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1191.0",
+    "@aws-sdk/s3-request-presigner": "^3.1191.0",
     "@clerk/express": "^2.1.78",
     "@clerk/shared": "^4.40.0",
-    "@google-cloud/storage": "^8.4.0",
     "@workspace/api-zod": "workspace:*",
     "@workspace/db": "workspace:*",
     "@workspace/workflow-expressions": "workspace:*",

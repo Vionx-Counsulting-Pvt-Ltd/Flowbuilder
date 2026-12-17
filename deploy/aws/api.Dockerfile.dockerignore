@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.git
+**/*.tsbuildinfo
+attached_assets
+artifacts/flowbuilder
+artifacts/mockup-sandbox
+.agents
+.local
+.cache

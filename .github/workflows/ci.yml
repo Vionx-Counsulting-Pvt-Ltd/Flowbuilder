@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Typecheck, build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: flowbuilder
+          POSTGRES_PASSWORD: flowbuilder
+          POSTGRES_DB: flowbuilder
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U flowbuilder"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://flowbuilder:flowbuilder@localhost:5432/flowbuilder
+      # Placeholders: tests replace Clerk calls with fakes.
+      CLERK_SECRET_KEY: sk_test_ci
+      CLERK_PUBLISHABLE_KEY: pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck and build
+        run: pnpm run build
+      - name: Apply migrations
+        run: pnpm db:migrate
+      - name: Check migrations match the schema
+        # Fails when lib/db/src/schema changed without `pnpm db:generate`.
+        run: |
+          pnpm db:generate
+          if [ -n "$(git status --porcelain lib/db/drizzle)" ]; then
+            echo "::error::The database schema changed but no migration was generated. Run 'pnpm db:generate' and commit lib/db/drizzle."
+            git status --porcelain lib/db/drizzle
+            exit 1
+          fi
+      - name: API tests
+        run: pnpm --filter @workspace/api-server run test:all
+
+  infrastructure:
+    name: Lint infrastructure and build the API image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Lint CloudFormation templates
+        run: |
+          pip install cfn-lint
+          cfn-lint --regions ap-southeast-1 -- deploy/aws/cloudformation/*.yaml
+      - name: Build API image
+        run: docker build -f deploy/aws/api.Dockerfile -t flowbuilder-api:ci .

@@ -1,0 +1,198 @@
+name: Deploy
+
+# Pushes to main deploy to staging. Production is deployed by running this
+# workflow by hand (Actions > Deploy > Run workflow) and choosing "production";
+# add required reviewers to the "production" GitHub environment to gate it.
+#
+# Setup is described in deploy/aws/README.md. Until the GitHub environment
+# variables are set, this workflow skips the deploy.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
+  id-token: write # Sign in to AWS with GitHub's OIDC token.
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment || 'staging' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ${{ inputs.environment || 'staging' }}
+    concurrency:
+      group: deploy-${{ inputs.environment || 'staging' }}
+      cancel-in-progress: false
+    env:
+      ENVIRONMENT: ${{ inputs.environment || 'staging' }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-southeast-1' }}
+      STACK_NAME: flowbuilder-${{ inputs.environment || 'staging' }}
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - name: Check configuration
+        id: config
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          AWS_CFN_EXEC_ROLE_ARN: ${{ vars.AWS_CFN_EXEC_ROLE_ARN }}
+          APP_SECRET_ARN: ${{ vars.APP_SECRET_ARN }}
+          CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
+          NEON_DIRECT_URL: ${{ secrets.NEON_DIRECT_URL }}
+        run: |
+          missing=""
+          for name in AWS_DEPLOY_ROLE_ARN AWS_CFN_EXEC_ROLE_ARN APP_SECRET_ARN CLERK_PUBLISHABLE_KEY NEON_DIRECT_URL; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::Skipping deploy: set these in the '$ENVIRONMENT' GitHub environment:$missing (see deploy/aws/README.md)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.ready == 'true'
+      - uses: pnpm/action-setup@v4
+        if: steps.config.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.config.outputs.ready == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        if: steps.config.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Sign in to AWS
+        if: steps.config.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Sign in to ECR
+        if: steps.config.outputs.ready == 'true'
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the API image
+        if: steps.config.outputs.ready == 'true'
+        id: image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          image="$REGISTRY/flowbuilder-api:$IMAGE_TAG"
+          echo "uri=$image" >> "$GITHUB_OUTPUT"
+          # Tags are immutable: reuse the image if this commit was built before.
+          if aws ecr describe-images --repository-name flowbuilder-api --image-ids imageTag="$IMAGE_TAG" >/dev/null 2>&1; then
+            echo "Image $image already exists."
+          else
+            docker build -f deploy/aws/api.Dockerfile -t "$image" .
+            docker push "$image"
+          fi
+
+      - name: Apply database migrations
+        if: steps.config.outputs.ready == 'true'
+        env:
+          # Neon DIRECT connection string (no "-pooler") for this environment's branch.
+          DATABASE_URL: ${{ secrets.NEON_DIRECT_URL }}
+        run: pnpm db:migrate
+
+      - name: Deploy the app stack
+        if: steps.config.outputs.ready == 'true'
+        env:
+          CFN_EXEC_ROLE_ARN: ${{ vars.AWS_CFN_EXEC_ROLE_ARN }}
+          IMAGE_URI: ${{ steps.image.outputs.uri }}
+          APP_SECRET_ARN: ${{ vars.APP_SECRET_ARN }}
+          CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
+          DESIRED_COUNT: ${{ vars.DESIRED_COUNT }}
+          MAX_COUNT: ${{ vars.MAX_COUNT }}
+          VPC_CIDR: ${{ vars.VPC_CIDR }}
+          DOMAIN_NAME: ${{ vars.DOMAIN_NAME }}
+          CERTIFICATE_ARN: ${{ vars.CERTIFICATE_ARN }}
+          HOSTED_ZONE_ID: ${{ vars.HOSTED_ZONE_ID }}
+          ORIGIN_DOMAIN_NAME: ${{ vars.ORIGIN_DOMAIN_NAME }}
+          ORIGIN_CERTIFICATE_ARN: ${{ vars.ORIGIN_CERTIFICATE_ARN }}
+          ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
+        run: |
+          params=(
+            "EnvironmentName=$ENVIRONMENT"
+            "ImageUri=$IMAGE_URI"
+            "AppSecretArn=$APP_SECRET_ARN"
+            "ClerkPublishableKey=$CLERK_PUBLISHABLE_KEY"
+          )
+          # Optional settings: only passed when set, so template defaults apply otherwise.
+          add() { [ -n "$2" ] && params+=("$1=$2") || true; }
+          add DesiredCount "$DESIRED_COUNT"
+          add MaxCount "$MAX_COUNT"
+          add VpcCidr "$VPC_CIDR"
+          add DomainName "$DOMAIN_NAME"
+          add CertificateArn "$CERTIFICATE_ARN"
+          add HostedZoneId "$HOSTED_ZONE_ID"
+          add OriginDomainName "$ORIGIN_DOMAIN_NAME"
+          add OriginCertificateArn "$ORIGIN_CERTIFICATE_ARN"
+          add AlarmEmail "$ALARM_EMAIL"
+          # Waits until the API service is healthy; a failed rollout rolls back.
+          aws cloudformation deploy \
+            --stack-name "$STACK_NAME" \
+            --template-file deploy/aws/cloudformation/app.yaml \
+            --role-arn "$CFN_EXEC_ROLE_ARN" \
+            --capabilities CAPABILITY_NAMED_IAM \
+            --no-fail-on-empty-changeset \
+            --parameter-overrides "${params[@]}" \
+            --tags app=flowbuilder environment="$ENVIRONMENT"
+
+      - name: Read stack outputs
+        if: steps.config.outputs.ready == 'true'
+        id: stack
+        run: |
+          outputs=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query 'Stacks[0].Outputs' --output json)
+          get() { echo "$outputs" | jq -r --arg k "$1" '.[] | select(.OutputKey == $k) | .OutputValue'; }
+          echo "web_bucket=$(get WebBucketName)" >> "$GITHUB_OUTPUT"
+          echo "distribution_id=$(get DistributionId)" >> "$GITHUB_OUTPUT"
+          echo "app_url=$(get AppUrl)" >> "$GITHUB_OUTPUT"
+
+      - name: Build the web app
+        if: steps.config.outputs.ready == 'true'
+        env:
+          NODE_ENV: production
+          BASE_PATH: /
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
+          # Set only if Clerk is proxied through the API (https://<domain>/api/__clerk).
+          VITE_CLERK_PROXY_URL: ${{ vars.CLERK_PROXY_URL }}
+        run: pnpm --filter @workspace/flowbuilder run build
+
+      - name: Upload the web app
+        if: steps.config.outputs.ready == 'true'
+        env:
+          WEB_BUCKET: ${{ steps.stack.outputs.web_bucket }}
+          DISTRIBUTION_ID: ${{ steps.stack.outputs.distribution_id }}
+        run: |
+          dist=artifacts/flowbuilder/dist/public
+          # Hashed assets can be cached for a year. Old ones are kept, so pages
+          # already open keep working during and after the deploy.
+          aws s3 sync "$dist" "s3://$WEB_BUCKET" \
+            --exclude index.html \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 cp "$dist/index.html" "s3://$WEB_BUCKET/index.html" \
+            --cache-control "no-cache"
+          aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/index.html" "/" >/dev/null
+
+      - name: Summary
+        if: steps.config.outputs.ready == 'true'
+        env:
+          APP_URL: ${{ steps.stack.outputs.app_url }}
+          IMAGE_URI: ${{ steps.image.outputs.uri }}
+        run: |
+          {
+            echo "### Deployed $ENVIRONMENT"
+            echo "- App: $APP_URL"
+            echo "- API image: \`$IMAGE_URI\`"
+          } >> "$GITHUB_STEP_SUMMARY"
