@@ -1,186 +1,201 @@
 # Deploying FlowBuilder to AWS with Neon
 
-This folder holds everything needed to run FlowBuilder on AWS with a Neon
-Postgres database. Replit does not use any file here, and the Replit workspace
-and deployment keep working as before (see "What stays the same on Replit").
+```
+Users ──► CloudFront (one address for the app and the API)
+            ├── /*      ──► S3 web bucket (private, Origin Access Control)
+            └── /api/*  ──► Application Load Balancer ──► ECS Fargate (API)
+                             (CloudFront only:              ├──► Neon Postgres (TLS)
+                              prefix list + secret header)  ├──► S3 uploads bucket (presigned URLs)
+                                                            └──► Clerk
+```
 
-```
-Users ──► CloudFront (app.example.com)
-            ├── /*      ──► S3 (web build, private, Origin Access Control)
-            └── /api/*  ──► ALB ──► ECS Fargate (API image from api.Dockerfile)
-                                       ├──► Neon Postgres (pooled connection, TLS)
-                                       ├──► S3 (tenant uploads, presigned URLs)
-                                       └──► Clerk
-```
+Region: **ap-southeast-1** (Singapore), matching the Neon project.
+
+| Environment | AWS stack | Neon branch | Deployed by |
+|---|---|---|---|
+| staging | `flowbuilder-staging` | `staging` | every push to `main` |
+| production | `flowbuilder-production` | `production` | running the Deploy workflow by hand |
 
 ## Files
 
-| File | Purpose |
+| File | What it is |
 |---|---|
-| `api.Dockerfile` (+ `.dockerignore`) | API image for ECS. Build from the repo root. |
-| `api.env.example` | API settings for the ECS task definition. |
-| `web.env.example` | Settings for the web build. |
-| `cloudfront-forwarded-host.js` | CloudFront Function for the `/api/*` behavior. |
-| `s3-uploads-cors.json` | CORS for the uploads bucket (browser PUT uploads). |
-| `iam-task-policy.json` | ECS task role permissions for the uploads bucket. |
+| `cloudformation/bootstrap.yaml` | One-time setup: GitHub deploy role, CloudFormation role, ECR repository. |
+| `cloudformation/app.yaml` | One environment: VPC, load balancer, ECS service, S3 buckets, CloudFront, alarms. |
+| `api.Dockerfile` | API image. |
+| `../../.github/workflows/deploy.yml` | Builds, migrates and deploys. |
+| `../../.github/workflows/ci.yml` | Tests, migration check, template lint, image build. |
 
-## What changed in the app
+## Already set up
 
-All of these are inactive unless their settings are present, so Replit is unaffected.
+- **Neon project** `FlowBuilder` (`gentle-field-19229747`) in `aws-ap-southeast-1`, Postgres 17, database `flowbuilder`:
+  - `production` branch: empty, waiting for the data from Replit (see "Moving production data").
+  - `staging` branch: schema applied (migration `0000_baseline`).
 
-- **File storage** (`artifacts/api-server/src/lib/objectStorage.ts`, `s3ObjectStorage.ts`):
-  `STORAGE_PROVIDER=s3` stores uploads in S3. The default, `replit`, keeps the
-  existing Replit storage. Both use the same `PRIVATE_OBJECT_DIR` and
-  `PUBLIC_OBJECT_SEARCH_PATHS` settings in `/<bucket>/<prefix>` form, and the same
-  key layout (`<prefix>/tenants/<tenantId>/uploads/<fileId>`).
-- **Database pool** (`lib/db/src/index.ts`): optional `PG_POOL_MAX`,
-  `PG_IDLE_TIMEOUT_MS` and `PG_CONNECTION_TIMEOUT_MS`. An idle-connection error
-  handler stops the process from crashing when Neon closes an idle connection.
-- **Migrations** (`lib/db/drizzle/`): versioned migrations, starting with
-  `0000_baseline` (the current schema). New scripts: `generate`, `migrate`,
-  `migrate:mark-baseline`, and `clerk:remap-user-ids` for the Clerk cutover.
-- **Web build** (`artifacts/flowbuilder/vite.config.ts`): `vite build` no longer
-  needs `PORT`. The dev server still requires it.
+## One-time setup
 
-## 1. Neon
+### 1. Bootstrap stack (an AWS administrator runs this once)
 
-1. Create a Neon project in the same AWS region as ECS (for example
-   `aws-ap-southeast-1`). Create a database such as `flowbuilder`.
-2. Branches: `main` for production, `staging` for staging. Use short-lived
-   branches for pull requests if you like.
-3. Connection strings:
-   - **App (ECS):** the pooled string (host contains `-pooler`), with `sslmode=require`.
-   - **Migrations and `pg_dump`/`pg_restore`:** the direct string (no `-pooler`).
-4. Production compute: autoscaling with a minimum of about 0.5 CU, and turn
-   scale-to-zero off to avoid cold-start delays. Staging can scale to zero.
-   The API's 15-minute due-date reminder sweep wakes the database anyway.
-5. Set the point-in-time restore window (7 days or more on a paid plan).
-6. Optional: restrict access with Neon IP Allow (your NAT gateway's IP) or
-   Neon Private Networking (AWS PrivateLink).
+The `Claude` IAM user only has read access, so an administrator creates this stack:
 
-The app's `pg_advisory_xact_lock` calls only last for one transaction, so they
-work through Neon's pooler.
-
-## 2. Database schema
-
-**New, empty database** (staging, tests):
 ```bash
-DATABASE_URL="$NEON_DIRECT_URL" pnpm --filter @workspace/db run migrate
+aws cloudformation deploy --region ap-southeast-1 --stack-name flowbuilder-bootstrap --template-file deploy/aws/cloudformation/bootstrap.yaml --capabilities CAPABILITY_NAMED_IAM
 ```
 
-**Production cutover from Replit** (keeps your data):
+It creates:
+- `flowbuilder-github-deploy`: assumed by GitHub Actions through the account's
+  existing GitHub OIDC provider, only from this repository's `staging` and
+  `production` environments.
+- `flowbuilder-cfn-exec`: CloudFormation uses it to create the app's resources.
+- ECR repository `flowbuilder-api`, with immutable tags and scan on push.
+
+Show the role ARNs for step 3:
 ```bash
-pg_dump --no-owner --no-acl -Fc "$REPLIT_DATABASE_URL" -f flowbuilder.dump
+aws cloudformation describe-stacks --region ap-southeast-1 --stack-name flowbuilder-bootstrap --query "Stacks[0].Outputs" --output table
 ```
+
+### 2. App secrets (one per environment)
+
+In the Neon console, open project FlowBuilder, choose the branch, then **Connect**:
+- the **pooled** string (host contains `-pooler`) goes into the AWS secret below;
+- the **direct** string goes into GitHub as `NEON_DIRECT_URL` (step 3), for migrations.
+
+Create the secret with the pooled string and your Clerk secret key:
 ```bash
-pg_restore --no-owner --no-acl -d "$NEON_DIRECT_URL" flowbuilder.dump
+aws secretsmanager create-secret --region ap-southeast-1 --name flowbuilder/staging/app --secret-string '{"DATABASE_URL":"postgresql://...-pooler.../flowbuilder?sslmode=require","CLERK_SECRET_KEY":"sk_test_..."}'
 ```
-```bash
-DATABASE_URL="$NEON_DIRECT_URL" pnpm --filter @workspace/db run migrate:mark-baseline
-```
-The last step records `0000_baseline` as applied without running it, because
-the tables already exist. It refuses to run on an empty database.
+Repeat with `flowbuilder/production/app` (production branch, Clerk production key).
+Note each secret's ARN.
 
-**Schema changes from now on.** Replit keeps using `db push`. When the schema in
-`lib/db/src/schema` changes, also run this and commit the new file in
-`lib/db/drizzle/`, so AWS gets the change:
-```bash
-DATABASE_URL=postgres://unused pnpm --filter @workspace/db run generate
-```
-Review the generated SQL, then run `migrate` against Neon as part of each deploy.
+### 3. GitHub environments
 
-## 3. S3
+In the repository, open Settings, then Environments. Create `staging` and `production`.
+For `production`, add required reviewers so deploys need approval.
 
-- **Web bucket:** private, served by CloudFront through Origin Access Control.
-- **Uploads bucket** (for example `flowbuilder-uploads-prod`): private, Block
-  Public Access on, default encryption on. Apply `s3-uploads-cors.json` with your
-  real domain:
-  ```bash
-  aws s3api put-bucket-cors --bucket flowbuilder-uploads-prod --cors-configuration file://deploy/aws/s3-uploads-cors.json
-  ```
-- Move existing Replit uploads into the same keys under `PRIVATE_OBJECT_DIR`, so
-  file links saved in requests keep working.
+Set these on **each** environment:
 
-## 4. API on ECS Fargate
+| Name | Kind | Value |
+|---|---|---|
+| `AWS_DEPLOY_ROLE_ARN` | variable | `GitHubDeployRoleArn` from step 1 |
+| `AWS_CFN_EXEC_ROLE_ARN` | variable | `CloudFormationExecutionRoleArn` from step 1 |
+| `APP_SECRET_ARN` | variable | that environment's secret ARN from step 2 |
+| `CLERK_PUBLISHABLE_KEY` | variable | Clerk publishable key (`pk_...`) |
+| `NEON_DIRECT_URL` | **secret** | Neon direct connection string for that environment's branch |
 
-1. Build and push the image:
+Optional variables:
+
+| Name | Default | Purpose |
+|---|---|---|
+| `DESIRED_COUNT` | 2 | Minimum API tasks. 1 is enough for staging. |
+| `MAX_COUNT` | 4 | Maximum API tasks when scaling on CPU. |
+| `VPC_CIDR` | 10.40.0.0/16 | Use 10.41.0.0/16 for production, to keep networks distinct. |
+| `ALARM_EMAIL` | none | Email for alarms. Confirm the subscription email AWS sends. |
+| `DOMAIN_NAME`, `CERTIFICATE_ARN`, `HOSTED_ZONE_ID` | none | Custom domain (see below). |
+| `ORIGIN_DOMAIN_NAME`, `ORIGIN_CERTIFICATE_ARN` | none | HTTPS between CloudFront and the load balancer (see below). |
+| `CLERK_PROXY_URL` | none | `https://<domain>/api/__clerk` if Clerk is proxied through the API. |
+| `AWS_REGION` | ap-southeast-1 | |
+
+Until the required values are set, the Deploy workflow skips with a warning.
+
+### 4. Clerk
+
+- **Staging:** a Clerk development instance works with the CloudFront address.
+- **Production:** Clerk production instances need your own domain. Either add
+  the DNS records Clerk lists, or proxy Clerk through the API by setting
+  `CLERK_PROXY_URL=https://<domain>/api/__clerk` and the same proxy URL in Clerk.
+
+### 5. Deploy
+
+- **Staging:** push to `main`, or run Actions > Deploy with `staging`.
+- **Production:** run Actions > Deploy with `production`, after the data move below.
+
+Each deploy:
+1. builds and pushes the API image, tagged with the commit;
+2. applies database migrations to that environment's Neon branch;
+3. updates the CloudFormation stack and waits until the new API tasks are
+   healthy (a failed rollout rolls back automatically);
+4. builds the web app, uploads it to S3 and refreshes `index.html` in CloudFront.
+
+The first deploy of an environment takes about 15 to 25 minutes, mostly CloudFront.
+The app address is in the run summary and in the stack output `AppUrl`.
+
+## Moving production data from Replit
+
+Do this before the first production deploy, while you can still reach the Replit database.
+
+1. Stop changes in the Replit app.
+2. Copy the database into the Neon `production` branch (direct connection string):
    ```bash
-   docker build -f deploy/aws/api.Dockerfile -t flowbuilder-api .
-   ```
-   Then tag it and push it to ECR.
-2. Task definition: 0.5 vCPU, 1 GB, container port 8080. Settings from
-   `api.env.example`: put `DATABASE_URL` and `CLERK_SECRET_KEY` in Secrets Manager.
-3. Task role: `iam-task-policy.json` with your bucket name. `s3:ListBucket`
-   makes a missing file return 404 instead of 403.
-4. Service: 2 tasks across two availability zones, behind an ALB. Target group
-   health check: `GET /api/healthz`. Running several tasks is safe: the reminder
-   sweep skips notifications that already exist.
-5. ALB: HTTPS only. Allow traffic only from CloudFront (the managed CloudFront
-   prefix list, plus a secret header that CloudFront adds).
-
-## 5. Web on S3 + CloudFront
-
-1. Build with the settings in `web.env.example`:
-   ```bash
-   pnpm install --frozen-lockfile
-   ```
-   ```bash
-   BASE_PATH=/ NODE_ENV=production VITE_CLERK_PUBLISHABLE_KEY=pk_live_xxx VITE_CLERK_PROXY_URL=https://app.example.com/api/__clerk pnpm --filter @workspace/flowbuilder run build
-   ```
-2. Upload `artifacts/flowbuilder/dist/public` to the web bucket. Cache `assets/*`
-   for a long time and `index.html` with `no-cache`.
-3. CloudFront distribution:
-   - Default behavior → web bucket. Return `/index.html` with status 200 for 403
-     and 404, so page routes such as `/requests/42` load the app.
-   - `/api/*` behavior → ALB origin (HTTPS). Caching disabled. Origin request
-     policy `AllViewerExceptHostHeader`. Allow all HTTP methods. Attach
-     `cloudfront-forwarded-host.js` as a viewer-request function. The API needs
-     the viewer's hostname for Clerk's proxy and invitation links.
-   - Certificate from ACM in `us-east-1`, plus a Route 53 alias for your domain.
-
-## 6. Clerk
-
-On Replit, Clerk is managed by Replit. For AWS:
-
-1. Create your own Clerk application and a production instance for your domain.
-2. Set `CLERK_SECRET_KEY` and `CLERK_PUBLISHABLE_KEY` on the API, and
-   `VITE_CLERK_PUBLISHABLE_KEY` for the web build.
-3. Either keep the proxy (`VITE_CLERK_PROXY_URL=https://<domain>/api/__clerk`,
-   and set the proxy URL in Clerk), or use Clerk's standard DNS records and leave
-   `VITE_CLERK_PROXY_URL` unset.
-4. Existing users: export them from the Replit-managed instance and import them
-   into the new one, including `public_metadata` (it holds
-   `flowbuilderPlatformAdmin` and `flowbuilderTenantId`). Users with passwords
-   may need to reset them.
-5. **Relink members to their new Clerk IDs.** FlowBuilder finds members by
-   Clerk user ID (`flow_users.clerk_user_id`), and imported users get new IDs.
-   Without this step, every existing user would sign in to a new, empty
-   workspace. The script matches by email and changes nothing without `--apply`:
-   ```bash
-   DATABASE_URL="$NEON_DIRECT_URL" CLERK_SECRET_KEY=sk_live_xxx pnpm --filter @workspace/db run clerk:remap-user-ids
+   pg_dump --no-owner --no-acl -Fc "$REPLIT_DATABASE_URL" -f flowbuilder.dump
    ```
    ```bash
-   DATABASE_URL="$NEON_DIRECT_URL" CLERK_SECRET_KEY=sk_live_xxx pnpm --filter @workspace/db run clerk:remap-user-ids -- --apply
+   pg_restore --no-owner --no-acl -d "$NEON_PRODUCTION_DIRECT_URL" flowbuilder.dump
    ```
-   Check the members it lists as not found or ambiguous before going live.
-6. Pending invitations from Replit belong to the old Clerk instance. Resend them
-   from FlowBuilder after the cutover.
+3. Record the baseline migration as applied (the tables already exist):
+   ```bash
+   DATABASE_URL="$NEON_PRODUCTION_DIRECT_URL" pnpm --filter @workspace/db run migrate:mark-baseline
+   ```
+4. Run the production deploy. Its migration step then only applies newer migrations.
+5. Copy uploaded files from Replit object storage into the production uploads
+   bucket (stack output `UploadsBucketName`), keeping the same keys under
+   `private/`, for example `private/tenants/<tenantId>/uploads/<fileId>`.
+6. Users: import them into your Clerk production instance, including
+   `public_metadata`. Then relink members, who are matched by Clerk user ID,
+   to their new IDs. Run it once without `--apply` to review, then with it:
+   ```bash
+   DATABASE_URL="$NEON_PRODUCTION_DIRECT_URL" CLERK_SECRET_KEY=sk_live_... pnpm --filter @workspace/db run clerk:remap-user-ids
+   ```
+   ```bash
+   DATABASE_URL="$NEON_PRODUCTION_DIRECT_URL" CLERK_SECRET_KEY=sk_live_... pnpm --filter @workspace/db run clerk:remap-user-ids -- --apply
+   ```
+7. Resend pending invitations from the app.
 
-## Cutover checklist
+If there's no Replit data to keep, skip steps 1 to 3: the first deploy creates
+the tables.
 
-1. Staging fully tested: sign-up and invitations, uploads and downloads, approvals, reminders.
-2. Freeze writes on Replit.
-3. `pg_dump` → `pg_restore` → `migrate:mark-baseline`.
-4. Copy uploads to S3.
-5. Import Clerk users, then run `clerk:remap-user-ids` (dry run, then `--apply`).
-6. Switch DNS to CloudFront.
-7. Resend pending invitations.
-8. Keep Replit available read-only for a week as a fallback.
+## Custom domain
 
-## What stays the same on Replit
+1. Request an ACM certificate for the domain in **us-east-1** (CloudFront only
+   accepts certificates from there) and validate it.
+2. Set `DOMAIN_NAME` and `CERTIFICATE_ARN` on the environment. If the domain is
+   in Route 53 in this account, also set `HOSTED_ZONE_ID` and the stack creates
+   the DNS records. Otherwise point a CNAME at the stack output `DistributionDomainName`.
+3. Deploy. The uploads bucket's browser CORS rule follows the domain automatically.
 
-- No new settings are needed. `STORAGE_PROVIDER` defaults to `replit`, and the
-  pool settings default to node-postgres's own defaults.
-- `scripts/post-merge.sh` (`pnpm install --frozen-lockfile` and `db push`) still
-  works: `pnpm-lock.yaml` includes the new AWS SDK packages, and `push` is unchanged.
-- The `.replit` and `.replit-artifact` deployment settings are untouched.
+## HTTPS between CloudFront and the load balancer
+
+By default CloudFront reaches the load balancer over HTTP. The load balancer
+only accepts CloudFront's addresses (AWS managed prefix list) and a secret
+header (Secrets Manager `flowbuilder/<env>/origin-verify`), so it can't be used
+directly. To also encrypt that hop:
+
+1. Create a DNS name such as `origin.flowbuilder.example.com` pointing at the
+   stack output `LoadBalancerDnsName`.
+2. Request an ACM certificate for it in **ap-southeast-1**.
+3. Set `ORIGIN_DOMAIN_NAME` and `ORIGIN_CERTIFICATE_ARN`, then deploy.
+
+## Operations
+
+- **Logs:** CloudWatch log group `/flowbuilder/<env>/api`.
+- **Alarms:** API 5xx errors, unhealthy tasks, sustained high CPU (`flowbuilder-<env>-*`).
+- **Roll back:** run Actions > Deploy from the earlier commit (choose it under "Use workflow from").
+  The image for that commit is reused.
+- **Database restore:** Neon's point-in-time restore on the branch. The window
+  is set in the Neon project settings; 1 day is the current setting.
+- **Scaling:** `DESIRED_COUNT` and `MAX_COUNT`. Tasks scale on CPU (target 60%).
+- **Neon compute:** the project uses 1 CU with default scale-to-zero. For
+  production, consider autoscaling (for example 0.5 to 2 CU) and turning
+  scale-to-zero off, to avoid cold-start delays.
+
+## Rough monthly cost per environment
+
+Estimates only. Check current AWS and Neon pricing.
+
+| Item | Staging (1 task) | Production (2 tasks) |
+|---|---|---|
+| Fargate (0.5 vCPU, 1 GB per task) | ~$18 | ~$36 |
+| Load balancer | ~$18 | ~$20 |
+| Public IPv4 addresses (load balancer + tasks) | ~$11 | ~$15 |
+| CloudFront, S3, logs, Secrets Manager | ~$3 | ~$5–15 |
+| Container Insights | none | ~$5 |
+| Neon | usage-based | usage-based |

@@ -20,8 +20,8 @@ function optionalPositiveInt(name: string): number | undefined {
   return value;
 }
 
-// Optional pool tuning, used by the AWS + Neon deployment. When these are not
-// set (as on Replit), node-postgres keeps its own defaults.
+// Optional pool tuning (set by the AWS deployment). When these are not set,
+// node-postgres keeps its own defaults.
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: optionalPositiveInt("PG_POOL_MAX"),

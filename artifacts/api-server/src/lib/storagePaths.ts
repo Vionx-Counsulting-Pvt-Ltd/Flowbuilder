@@ -1,12 +1,12 @@
 import type { Readable } from "stream";
 
 /**
- * Shared by the Replit and S3 storage providers. Both use the same settings:
+ * Storage settings:
  *   PRIVATE_OBJECT_DIR          "/<bucket>/<prefix>" for tenant uploads
  *   PUBLIC_OBJECT_SEARCH_PATHS  comma-separated "/<bucket>/<prefix>" list
  */
 
-/** The parts of a stored file the routes use. Both providers return this shape. */
+/** The parts of a stored file the routes use. */
 export interface StoredFile {
   getMetadata(): Promise<[{ size?: string | number; contentType?: string }, ...unknown[]]>;
   createReadStream(): Readable;

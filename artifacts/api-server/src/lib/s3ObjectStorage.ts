@@ -19,22 +19,29 @@ import {
 } from "./storagePaths";
 
 /**
- * Amazon S3 storage, used when STORAGE_PROVIDER=s3.
+ * Amazon S3 storage.
  *
  * Credentials come from the standard AWS chain (the ECS task role in AWS,
  * or AWS_PROFILE / AWS_ACCESS_KEY_ID locally). The region comes from
  * AWS_REGION. Bucket and prefix come from PRIVATE_OBJECT_DIR and
- * PUBLIC_OBJECT_SEARCH_PATHS, in the same "/<bucket>/<prefix>" form as on Replit.
+ * PUBLIC_OBJECT_SEARCH_PATHS, in "/<bucket>/<prefix>" form. Set S3_ENDPOINT
+ * to use an S3-compatible store such as a local S3-compatible store.
  */
+export function createS3Client(): S3Client {
+  const endpoint = process.env.S3_ENDPOINT?.trim() || undefined;
+  return new S3Client({
+    // For local development against a local S3-compatible store (see docker-compose.yml).
+    endpoint,
+    forcePathStyle: process.env.S3_FORCE_PATH_STYLE === "true" || Boolean(endpoint),
+    // Without this, newer SDK versions add a checksum to presigned PUT URLs
+    // that a plain browser upload cannot satisfy, and uploads fail.
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
+  });
+}
+
 export class S3ObjectStorage implements ObjectStorageBackend {
-  constructor(
-    private readonly client: S3Client = new S3Client({
-      // Without this, newer SDK versions add a checksum to presigned PUT URLs
-      // that a plain browser upload cannot satisfy, and uploads fail.
-      requestChecksumCalculation: "WHEN_REQUIRED",
-      responseChecksumValidation: "WHEN_REQUIRED",
-    }),
-  ) {}
+  constructor(private readonly client: S3Client = createS3Client()) {}
 
   async createTenantUpload(tenantId: string): Promise<{ uploadURL: string; fileId: string }> {
     const fileId = randomUUID();

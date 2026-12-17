@@ -3,7 +3,8 @@ import { Readable } from "node:stream";
 import test from "node:test";
 import { GetObjectCommand, HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { S3ObjectStorage } from "./s3ObjectStorage";
-import { ObjectStorageService, storageProvider } from "./objectStorage";
+import { S3ObjectStorage as _S3, createS3Client } from "./s3ObjectStorage";
+import { ObjectStorageService } from "./objectStorage";
 
 const tenantId = "tenant-1";
 
@@ -59,15 +60,6 @@ async function readAll(stream: Readable): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-test("storage provider defaults to replit so the Replit workspace is unchanged", (t) => {
-  withEnv(t, { STORAGE_PROVIDER: undefined });
-  assert.equal(storageProvider(), "replit");
-  withEnv(t, { STORAGE_PROVIDER: "S3" });
-  assert.equal(storageProvider(), "s3");
-  withEnv(t, { STORAGE_PROVIDER: "gcs" });
-  assert.throws(() => storageProvider(), /Unknown STORAGE_PROVIDER/);
-});
-
 test("upload URL is a presigned S3 PUT under the tenant prefix, without a checksum requirement", async (t) => {
   withEnv(t, { PRIVATE_OBJECT_DIR: "/flowbuilder-uploads/private/" });
   const storage = new S3ObjectStorage(realClient());
@@ -117,8 +109,14 @@ test("public object search tries each path in order and strips path traversal", 
   assert.deepEqual(calls, ["head assets-a/public/logos/logo.png", "head assets-b/public/logos/logo.png"]);
 });
 
-test("object storage service uses S3 only when STORAGE_PROVIDER=s3", async (t) => {
-  withEnv(t, { STORAGE_PROVIDER: "s3", PRIVATE_OBJECT_DIR: "/flowbuilder-uploads/private", AWS_REGION: "ap-southeast-1", AWS_ACCESS_KEY_ID: "AKIATESTKEY", AWS_SECRET_ACCESS_KEY: "test-secret" });
+test("S3_ENDPOINT points uploads at a local S3-compatible store", async (t) => {
+  withEnv(t, { S3_ENDPOINT: "http://localhost:9000", PRIVATE_OBJECT_DIR: "/flowbuilder-uploads/private", AWS_REGION: "us-east-1", AWS_ACCESS_KEY_ID: "local", AWS_SECRET_ACCESS_KEY: "local" });
+  const { uploadURL, fileId } = await new _S3(createS3Client()).createTenantUpload(tenantId);
+  assert.ok(uploadURL.startsWith(`http://localhost:9000/flowbuilder-uploads/private/tenants/${tenantId}/uploads/${fileId}?`));
+});
+
+test("object storage service creates presigned S3 upload URLs", async (t) => {
+  withEnv(t, { S3_ENDPOINT: undefined, PRIVATE_OBJECT_DIR: "/flowbuilder-uploads/private", AWS_REGION: "ap-southeast-1", AWS_ACCESS_KEY_ID: "AKIATESTKEY", AWS_SECRET_ACCESS_KEY: "test-secret" });
   const { uploadURL } = await new ObjectStorageService().createTenantUpload(tenantId);
   assert.match(uploadURL, /^https:\/\/flowbuilder-uploads\.s3\.ap-southeast-1\.amazonaws\.com\//);
 });

@@ -1,7 +1,6 @@
 # FlowBuilder API image for AWS (ECS Fargate).
 # Build from the repository root:
 #   docker build -f deploy/aws/api.Dockerfile -t flowbuilder-api .
-# Replit does not use this file.
 
 FROM node:24-bookworm-slim AS build
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true
@@ -23,13 +22,13 @@ COPY lib/workflow-expressions lib/workflow-expressions
 COPY artifacts/api-server artifacts/api-server
 RUN NODE_ENV=production pnpm --filter @workspace/api-server run build
 
-# Production dependencies only. The bundle loads @aws-sdk/* and
-# @google-cloud/storage from node_modules at runtime.
+# Production dependencies only. The bundle loads @aws-sdk/* from
+# node_modules at runtime.
 RUN pnpm --filter @workspace/api-server deploy --prod --legacy /out \
  && cp -r artifacts/api-server/dist /out/dist
 
 FROM node:24-bookworm-slim AS runtime
-ENV NODE_ENV=production PORT=8080 STORAGE_PROVIDER=s3
+ENV NODE_ENV=production PORT=8080
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./
 USER node
