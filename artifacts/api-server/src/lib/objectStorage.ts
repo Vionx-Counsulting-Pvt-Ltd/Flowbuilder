@@ -1,5 +1,17 @@
 import { randomUUID } from "crypto";
-import { File, Storage } from "@google-cloud/storage";
+import { Storage } from "@google-cloud/storage";
+import { S3ObjectStorage } from "./s3ObjectStorage";
+import {
+  parseObjectPath,
+  publicSearchPaths,
+  safePublicPath,
+  tenantObjectPath,
+  UPLOAD_URL_TTL_SECONDS,
+  type ObjectStorageBackend,
+  type StoredFile,
+} from "./storagePaths";
+
+export type { ObjectStorageBackend, StoredFile } from "./storagePaths";
 
 const SIDECAR = "http://127.0.0.1:1106";
 
@@ -21,29 +33,6 @@ const client = new Storage({
   projectId: "",
 });
 
-function parseObjectPath(path: string): {
-  bucketName: string;
-  objectName: string;
-} {
-  const parts = path.split("/").filter(Boolean);
-  if (parts.length < 2) {
-    throw new Error("Invalid object storage path.");
-  }
-  return { bucketName: parts[0], objectName: parts.slice(1).join("/") };
-}
-
-function privateObjectDir(): string {
-  const directory = process.env.PRIVATE_OBJECT_DIR?.trim();
-  if (!directory) {
-    throw new Error("Private object storage is not configured.");
-  }
-  return directory.replace(/\/+$/, "");
-}
-
-function tenantObjectPath(tenantId: string, fileId: string): string {
-  return `${privateObjectDir()}/tenants/${tenantId}/uploads/${fileId}`;
-}
-
 async function signPutUrl(bucketName: string, objectName: string): Promise<string> {
   const response = await fetch(`${SIDECAR}/object-storage/signed-object-url`, {
     method: "POST",
@@ -52,7 +41,7 @@ async function signPutUrl(bucketName: string, objectName: string): Promise<strin
       bucket_name: bucketName,
       object_name: objectName,
       method: "PUT",
-      expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+      expires_at: new Date(Date.now() + UPLOAD_URL_TTL_SECONDS * 1000).toISOString(),
     }),
     signal: AbortSignal.timeout(30_000),
   });
@@ -64,7 +53,8 @@ async function signPutUrl(bucketName: string, objectName: string): Promise<strin
   return result.signed_url;
 }
 
-export class ObjectStorageService {
+/** Replit object storage, reached through the Replit sidecar. */
+class ReplitObjectStorage implements ObjectStorageBackend {
   async createTenantUpload(tenantId: string): Promise<{
     uploadURL: string;
     fileId: string;
@@ -82,7 +72,7 @@ export class ObjectStorageService {
   async getTenantFile(
     tenantId: string,
     fileId: string,
-  ): Promise<File | null> {
+  ): Promise<StoredFile | null> {
     const { bucketName, objectName } = parseObjectPath(
       tenantObjectPath(tenantId, fileId),
     );
@@ -91,16 +81,9 @@ export class ObjectStorageService {
     return exists ? file : null;
   }
 
-  async searchPublicObject(filePath: string): Promise<File | null> {
-    const safePath = filePath
-      .split("/")
-      .filter((part) => part && part !== "." && part !== "..")
-      .join("/");
-    const searchPaths = (process.env.PUBLIC_OBJECT_SEARCH_PATHS ?? "")
-      .split(",")
-      .map((path) => path.trim())
-      .filter(Boolean);
-    for (const searchPath of searchPaths) {
+  async searchPublicObject(filePath: string): Promise<StoredFile | null> {
+    const safePath = safePublicPath(filePath);
+    for (const searchPath of publicSearchPaths()) {
       const { bucketName, objectName } = parseObjectPath(
         `${searchPath.replace(/\/+$/, "")}/${safePath}`,
       );
@@ -109,5 +92,42 @@ export class ObjectStorageService {
       if (exists) return file;
     }
     return null;
+  }
+}
+
+export type StorageProvider = "replit" | "s3";
+
+/**
+ * STORAGE_PROVIDER picks where files live. It defaults to "replit", so the
+ * Replit workspace and deployment keep working with no new settings. AWS
+ * deployments set STORAGE_PROVIDER=s3.
+ */
+export function storageProvider(): StorageProvider {
+  const value = (process.env.STORAGE_PROVIDER ?? "replit").trim().toLowerCase();
+  if (value === "" || value === "replit") return "replit";
+  if (value === "s3") return "s3";
+  throw new Error(`Unknown STORAGE_PROVIDER "${value}". Use "replit" or "s3".`);
+}
+
+export class ObjectStorageService implements ObjectStorageBackend {
+  private backend: ObjectStorageBackend | undefined;
+
+  private get impl(): ObjectStorageBackend {
+    this.backend ??= storageProvider() === "s3"
+      ? new S3ObjectStorage()
+      : new ReplitObjectStorage();
+    return this.backend;
+  }
+
+  createTenantUpload(tenantId: string) {
+    return this.impl.createTenantUpload(tenantId);
+  }
+
+  getTenantFile(tenantId: string, fileId: string) {
+    return this.impl.getTenantFile(tenantId, fileId);
+  }
+
+  searchPublicObject(filePath: string) {
+    return this.impl.searchPublicObject(filePath);
   }
 }

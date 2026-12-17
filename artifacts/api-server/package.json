@@ -7,10 +7,12 @@
     "dev": "export NODE_ENV=development && pnpm run build && pnpm run start",
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
-    "test": "tsx --test src/routes/flowbuilder.test.ts",
+    "test": "tsx --test src/routes/flowbuilder.test.ts src/lib/s3ObjectStorage.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1191.0",
+    "@aws-sdk/s3-request-presigner": "^3.1191.0",
     "@clerk/express": "^2.1.78",
     "@clerk/shared": "^4.40.0",
     "@google-cloud/storage": "^8.4.0",
