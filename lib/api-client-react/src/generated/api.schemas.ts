@@ -525,21 +525,59 @@ export const PlatformPlan = {
   enterprise: 'enterprise',
 } as const;
 
-export interface PlatformTenant {
+export interface PlatformSession {
+  isPlatformAdmin: boolean;
+  name: string;
+  email: string;
+}
+
+export type PlatformCompanyStatus = typeof PlatformCompanyStatus[keyof typeof PlatformCompanyStatus];
+
+
+export const PlatformCompanyStatus = {
+  provisioning: 'provisioning',
+  active: 'active',
+  suspended: 'suspended',
+  failed: 'failed',
+} as const;
+
+export interface PlatformCompanyDatabase {
+  name: string;
+  role: string;
+}
+
+export interface PlatformCompany {
   id: string;
   name: string;
+  slug: string;
+  status: PlatformCompanyStatus;
+  adminName: string;
+  adminEmail: string;
   plan: PlatformPlan;
   memberLimit: number;
   requestLimit: number;
-  memberCount: number;
-  requestCount: number;
+  /** @nullable */
+  memberCount: number | null;
+  /** @nullable */
+  requestCount: number | null;
   branding: TenantBranding;
+  database: PlatformCompanyDatabase;
+  /** @nullable */
+  provisioningError: string | null;
+  invitationSent: boolean;
   createdAt: string;
+  /** @nullable */
+  provisionedAt: string | null;
 }
 
-export interface PlatformTenantInput {
+export interface PlatformCompanyInput {
   /** @minLength 2 */
   name: string;
+  /**
+     * @minLength 1
+     * @maxLength 40
+     */
+  slug?: string;
   /** @minLength 2 */
   adminName: string;
   adminEmail: string;
@@ -551,7 +589,15 @@ export interface PlatformTenantInput {
   branding?: TenantBranding;
 }
 
-export interface PlatformTenantUpdate {
+export type PlatformCompanyUpdateStatus = typeof PlatformCompanyUpdateStatus[keyof typeof PlatformCompanyUpdateStatus];
+
+
+export const PlatformCompanyUpdateStatus = {
+  active: 'active',
+  suspended: 'suspended',
+} as const;
+
+export interface PlatformCompanyUpdate {
   /** @minLength 2 */
   name?: string;
   plan?: PlatformPlan;
@@ -560,6 +606,21 @@ export interface PlatformTenantUpdate {
   /** @minimum 1 */
   requestLimit?: number;
   branding?: TenantBranding;
+  status?: PlatformCompanyUpdateStatus;
+}
+
+export interface PlatformAuditEvent {
+  id: string;
+  /** @nullable */
+  companyId: string | null;
+  /** @nullable */
+  companyName: string | null;
+  /** @nullable */
+  actorEmail: string | null;
+  action: string;
+  /** @nullable */
+  detail: string | null;
+  createdAt: string;
 }
 
 export interface DashboardTask {

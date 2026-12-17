@@ -702,57 +702,129 @@ paths:
           content:
             application/octet-stream:
               schema: { type: string, format: binary }
-  /platform/tenants:
+  /platform/session:
     get:
-      operationId: listPlatformTenants
+      operationId: getPlatformSession
       tags: [platform]
-      summary: List tenant usage for platform administrators
+      summary: Whether the signed-in user is a platform administrator
       responses:
         "200":
-          description: Tenant usage
+          description: Platform access for the signed-in user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlatformSession" }
+  /platform/companies:
+    get:
+      operationId: listPlatformCompanies
+      tags: [platform]
+      summary: List companies with their database and usage
+      responses:
+        "200":
+          description: Companies
           content:
             application/json:
               schema:
                 type: array
-                items: { $ref: "#/components/schemas/PlatformTenant" }
+                items: { $ref: "#/components/schemas/PlatformCompany" }
         "403": { description: Platform administrator access required }
     post:
-      operationId: createPlatformTenant
+      operationId: createPlatformCompany
       tags: [platform]
-      summary: Provision a tenant and invite its first company admin
+      summary: Create a company, provision its own database, and invite its first admin
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/PlatformTenantInput" }
+            schema: { $ref: "#/components/schemas/PlatformCompanyInput" }
       responses:
-        "201":
-          description: Tenant provisioned
+        "202":
+          description: Company created; its database is being provisioned
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/PlatformTenant" }
-  /platform/tenants/{tenantId}:
-    patch:
-      operationId: updatePlatformTenant
+              schema: { $ref: "#/components/schemas/PlatformCompany" }
+        "403": { description: Platform administrator access required }
+        "409": { description: The short name is already in use }
+  /platform/companies/{companyId}:
+    parameters:
+      - name: companyId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getPlatformCompany
       tags: [platform]
-      summary: Update tenant plan, limits, and white-label settings
+      summary: Get one company
+      responses:
+        "200":
+          description: Company
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlatformCompany" }
+        "404": { description: Company not found }
+    patch:
+      operationId: updatePlatformCompany
+      tags: [platform]
+      summary: Update a company's name, plan, limits, white-label settings, or status
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PlatformCompanyUpdate" }
+      responses:
+        "200":
+          description: Updated company
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlatformCompany" }
+        "404": { description: Company not found }
+        "409": { description: The company's database is not ready }
+  /platform/companies/{companyId}/retry-provisioning:
+    post:
+      operationId: retryPlatformCompanyProvisioning
+      tags: [platform]
+      summary: Retry provisioning a company database that failed or stalled
       parameters:
-        - name: tenantId
+        - name: companyId
           in: path
           required: true
           schema: { type: string }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/PlatformTenantUpdate" }
       responses:
-        "200":
-          description: Updated tenant
+        "202":
+          description: Provisioning restarted
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/PlatformTenant" }
-        "403": { description: Platform administrator access required }
+              schema: { $ref: "#/components/schemas/PlatformCompany" }
+        "409": { description: The company is not in a state that can be retried }
+  /platform/companies/{companyId}/resend-invitation:
+    post:
+      operationId: resendPlatformCompanyInvitation
+      tags: [platform]
+      summary: Send the first admin's invitation again
+      parameters:
+        - name: companyId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Invitation sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlatformCompany" }
+        "409": { description: The invitation could not be sent }
+  /platform/audit-events:
+    get:
+      operationId: listPlatformAuditEvents
+      tags: [platform]
+      summary: Recent platform administration activity
+      responses:
+        "200":
+          description: Activity, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PlatformAuditEvent" }
 components:
   schemas:
     InvitationResendInput:
@@ -1159,31 +1231,56 @@ components:
     PlatformPlan:
       type: string
       enum: [starter, professional, enterprise]
-    PlatformTenant:
+    PlatformSession:
       type: object
-      required: [id, name, plan, memberLimit, requestLimit, memberCount, requestCount, branding, createdAt]
+      required: [isPlatformAdmin, name, email]
+      properties:
+        isPlatformAdmin: { type: boolean }
+        name: { type: string }
+        email: { type: string }
+    PlatformCompanyStatus:
+      type: string
+      enum: [provisioning, active, suspended, failed]
+    PlatformCompanyDatabase:
+      type: object
+      required: [name, role]
+      properties:
+        name: { type: string }
+        role: { type: string }
+    PlatformCompany:
+      type: object
+      required: [id, name, slug, status, adminName, adminEmail, plan, memberLimit, requestLimit, memberCount, requestCount, branding, database, provisioningError, invitationSent, createdAt, provisionedAt]
       properties:
         id: { type: string }
         name: { type: string }
+        slug: { type: string }
+        status: { $ref: "#/components/schemas/PlatformCompanyStatus" }
+        adminName: { type: string }
+        adminEmail: { type: string }
         plan: { $ref: "#/components/schemas/PlatformPlan" }
         memberLimit: { type: integer }
         requestLimit: { type: integer }
-        memberCount: { type: integer }
-        requestCount: { type: integer }
+        memberCount: { type: ["integer", "null"] }
+        requestCount: { type: ["integer", "null"] }
         branding: { $ref: "#/components/schemas/TenantBranding" }
+        database: { $ref: "#/components/schemas/PlatformCompanyDatabase" }
+        provisioningError: { type: ["string", "null"] }
+        invitationSent: { type: boolean }
         createdAt: { type: string, format: date-time }
-    PlatformTenantInput:
+        provisionedAt: { type: ["string", "null"], format: date-time }
+    PlatformCompanyInput:
       type: object
       required: [name, adminName, adminEmail, plan, memberLimit, requestLimit]
       properties:
         name: { type: string, minLength: 2 }
+        slug: { type: string, minLength: 1, maxLength: 40 }
         adminName: { type: string, minLength: 2 }
         adminEmail: { type: string, format: email }
         plan: { $ref: "#/components/schemas/PlatformPlan" }
         memberLimit: { type: integer, minimum: 1 }
         requestLimit: { type: integer, minimum: 1 }
         branding: { $ref: "#/components/schemas/TenantBranding" }
-    PlatformTenantUpdate:
+    PlatformCompanyUpdate:
       type: object
       properties:
         name: { type: string, minLength: 2 }
@@ -1191,6 +1288,20 @@ components:
         memberLimit: { type: integer, minimum: 1 }
         requestLimit: { type: integer, minimum: 1 }
         branding: { $ref: "#/components/schemas/TenantBranding" }
+        status:
+          type: string
+          enum: [active, suspended]
+    PlatformAuditEvent:
+      type: object
+      required: [id, companyId, companyName, actorEmail, action, detail, createdAt]
+      properties:
+        id: { type: string }
+        companyId: { type: ["string", "null"] }
+        companyName: { type: ["string", "null"] }
+        actorEmail: { type: ["string", "null"] }
+        action: { type: string }
+        detail: { type: ["string", "null"] }
+        createdAt: { type: string, format: date-time }
     DashboardTask:
       type: object
       required: [id, requestCode, workflowName, requesterName, currentStageName, status, dueAt, createdAt, totalStages, currentStage]

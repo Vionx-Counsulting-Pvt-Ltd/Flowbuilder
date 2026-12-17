@@ -12,8 +12,10 @@ import {
 } from "@workspace/db";
 import type { NextFunction, Request, Response } from "express";
 import { getAuth } from "@clerk/express";
-import type { WorkflowField, WorkflowStage } from "@workspace/db";
+import { runWithDatabase, defaultDb, type WorkflowField, type WorkflowStage } from "@workspace/db";
 import { allocateRequestReference } from "./request-reference";
+import { selfServiceWorkspacesAllowed } from "./tenancy/config";
+import { rememberUserCompany, workspaceRouteFor } from "./tenancy/workspace-routing";
 
 export type MemberContext = {
   id: string;
@@ -30,7 +32,7 @@ export type MemberContext = {
 
 const memberResolutions = new Map<string, Promise<MemberContext | null>>();
 
-const defaultRoleDefinitions = [
+export const defaultRoleDefinitions = [
   {
     name: "Company Admin",
     description: "Manage workspace users, workflows, requests, and reports.",
@@ -344,13 +346,20 @@ async function inviteExistingMember(input: {
   return true;
 }
 
+type ResolveOptions = {
+  // Whether a user with no membership and no invitation gets a new starter
+  // workspace. Only ever true in the platform database.
+  allowStarterWorkspace: boolean;
+};
+
 export async function resolveMember(
   clerkUserId: string,
+  options: ResolveOptions = { allowStarterWorkspace: selfServiceWorkspacesAllowed() },
 ): Promise<MemberContext | null> {
   const pending = memberResolutions.get(clerkUserId);
   if (pending) return pending;
 
-  const resolution = resolveMemberOnce(clerkUserId);
+  const resolution = resolveMemberOnce(clerkUserId, options);
   memberResolutions.set(clerkUserId, resolution);
   try {
     return await resolution;
@@ -363,6 +372,7 @@ export async function resolveMember(
 
 async function resolveMemberOnce(
   clerkUserId: string,
+  options: ResolveOptions,
 ): Promise<MemberContext | null> {
   const existing = await loadMember(clerkUserId);
   if (existing) return existing;
@@ -394,29 +404,82 @@ async function resolveMemberOnce(
   });
 
   if (!joinedWorkspace) {
+    if (!options.allowStarterWorkspace) return null;
     await createStarterWorkspace({ clerkUserId, email, name });
   }
   return loadMember(clerkUserId);
 }
 
-export async function requireMember(
-  req: Request,
+type MemberMiddleware = (req: Request, res: Response, next: NextFunction) => Promise<void>;
+
+// Builds the workspace authentication middleware. Tests pass their own way of
+// reading the signed-in Clerk user id; the app reads it from Clerk.
+export function createMemberMiddleware(
+  signedInUserId: (req: Request) => string | null = (req) => getAuth(req).userId ?? null,
+): MemberMiddleware {
+  return (req, res, next) => authenticateMember(signedInUserId(req), res, next);
+}
+
+export const requireMember: MemberMiddleware = createMemberMiddleware();
+
+async function authenticateMember(
+  userId: string | null,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
-  const auth = getAuth(req);
+  const auth = { userId };
   if (!auth.userId) {
     res.status(401).json({ error: "Sign in to access this workspace." });
     return;
   }
 
-  const member = await resolveMember(auth.userId);
-  if (!member) {
-    res.status(403).json({ error: "This workspace account is inactive." });
+  // Several routers run this middleware for the same request; the first run
+  // already resolved the member and bound the company database.
+  if (res.locals.member) {
+    next();
     return;
   }
-  res.locals.member = member;
-  next();
+
+  const route = await workspaceRouteFor(auth.userId);
+  if (route.kind === "blocked") {
+    res.status(route.status).json({ error: route.error, code: route.code });
+    return;
+  }
+
+  // Everything after this point, including the route handlers that next()
+  // runs, uses the company's own database through `db`.
+  const database = route.kind === "company" ? route.db : defaultDb;
+  await runWithDatabase(database, async () => {
+    const member = await resolveMember(auth.userId!, {
+      allowStarterWorkspace: route.kind === "platform" && selfServiceWorkspacesAllowed(),
+    });
+    if (!member) {
+      const [existing] = await db
+        .select({ id: usersTable.id })
+        .from(usersTable)
+        .where(eq(usersTable.clerkUserId, auth.userId!))
+        .limit(1);
+      res.status(403).json(
+        existing
+          ? { error: "This workspace account is inactive.", code: "member_inactive" }
+          : {
+              error: "Your account is not linked to a company workspace yet. Ask your company administrator for an invitation.",
+              code: "no_workspace",
+            },
+      );
+      return;
+    }
+    if (route.kind === "company") {
+      await rememberUserCompany({
+        clerkUserId: member.clerkUserId,
+        companyId: route.company.id,
+        email: member.email,
+      });
+    }
+    res.locals.member = member;
+    res.locals.companyId = route.kind === "company" ? route.company.id : null;
+    next();
+  });
 }
 
 export function currentMember(res: Response): MemberContext {

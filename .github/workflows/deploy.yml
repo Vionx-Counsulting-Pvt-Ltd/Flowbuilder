@@ -98,7 +98,10 @@ jobs:
             docker push "$image"
           fi
 
-      - name: Apply database migrations
+      - name: Apply platform database migrations
+        # The platform database: company registry, plus the workspace tables
+        # for workspaces created before database-per-company. Company
+        # databases are migrated by the API itself.
         if: steps.config.outputs.ready == 'true'
         env:
           # Neon DIRECT connection string (no "-pooler") for this environment's branch.

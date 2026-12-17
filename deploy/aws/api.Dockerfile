@@ -25,10 +25,12 @@ RUN NODE_ENV=production pnpm --filter @workspace/api-server run build
 # Production dependencies only. The bundle loads @aws-sdk/* from
 # node_modules at runtime.
 RUN pnpm --filter @workspace/api-server deploy --prod --legacy /out \
- && cp -r artifacts/api-server/dist /out/dist
+ && cp -r artifacts/api-server/dist /out/dist \
+ && cp -r lib/db/drizzle /out/migrations
 
 FROM node:24-bookworm-slim AS runtime
-ENV NODE_ENV=production PORT=8080
+# Workspace migrations, applied by the API to each company database.
+ENV NODE_ENV=production PORT=8080 TENANT_MIGRATIONS_DIR=/app/migrations
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./
 USER node

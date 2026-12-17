@@ -14,8 +14,6 @@ import {
   GetRequestEditFormResponse,
   CreateRoleBody,
   CreateRoleResponse,
-  CreatePlatformTenantBody,
-  CreatePlatformTenantResponse,
   CreateUserBody,
   CreateUserResponse,
   CreateWorkflowBody,
@@ -30,7 +28,6 @@ import {
   GetWorkflowResponse,
   ListNotificationsResponse,
   ListPeopleResponse,
-  ListPlatformTenantsResponse,
   ListRequestsQueryParams,
   ListRequestsResponse,
   ListRolesResponse,
@@ -41,9 +38,6 @@ import {
   UpdateRoleBody,
   UpdateRoleParams,
   UpdateRoleResponse,
-  UpdatePlatformTenantBody,
-  UpdatePlatformTenantParams,
-  UpdatePlatformTenantResponse,
   UpdateUserBody,
   UpdateUserParams,
   UpdateUserResponse,
@@ -90,6 +84,8 @@ import {
   requireMember,
   type MemberContext,
 } from "../lib/flowbuilder-auth";
+import { forEachWorkspaceDatabase } from "../lib/tenancy/company-databases";
+import { isPlatformAdmin } from "../lib/tenancy/platform-admin";
 import { ObjectStorageService } from "../lib/objectStorage";
 import { allocateRequestReference } from "../lib/request-reference";
 import { lockRequestUniqueness, requestUniquenessChecks, uniquenessFieldIds } from "../lib/request-uniqueness";
@@ -113,20 +109,6 @@ type RequestRow = {
 const isOrgAdmin = (member: MemberContext) =>
   member.permissions.includes("admin");
 
-async function isPlatformAdmin(clerkUserId: string): Promise<boolean> {
-  const user = await clerkClient.users.getUser(clerkUserId);
-  return user.publicMetadata.flowbuilderPlatformAdmin === true;
-}
-
-async function requirePlatformAdmin(
-  member: MemberContext,
-  res: Response,
-): Promise<boolean> {
-  if (await isPlatformAdmin(member.clerkUserId)) return true;
-  res.status(403).json({ error: "Platform administrator access is required." });
-  return false;
-}
-
 function tenantBranding(tenant: {
   logoUrl: string | null;
   primaryColor: string | null;
@@ -137,39 +119,6 @@ function tenantBranding(tenant: {
     primaryColor: tenant.primaryColor,
     customDomain: tenant.customDomain,
   };
-}
-
-async function platformTenantResponse(tenant: typeof tenantsTable.$inferSelect) {
-  const [[members], [requests]] = await Promise.all([
-    db
-      .select({ value: count() })
-      .from(usersTable)
-      .where(eq(usersTable.tenantId, tenant.id)),
-    db
-      .select({ value: count() })
-      .from(requestsTable)
-      .where(eq(requestsTable.tenantId, tenant.id)),
-  ]);
-  return {
-    id: tenant.id,
-    name: tenant.name,
-    plan: tenant.plan,
-    memberLimit: tenant.memberLimit,
-    requestLimit: tenant.requestLimit,
-    memberCount: members?.value ?? 0,
-    requestCount: requests?.value ?? 0,
-    branding: tenantBranding(tenant),
-    createdAt: tenant.createdAt,
-  };
-}
-
-function validBrandingUrl(url: string | null | undefined) {
-  if (!url) return true;
-  try {
-    return new URL(url).protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 function groupedStages(stages: WorkflowStage[]): number[] {
@@ -906,8 +855,15 @@ async function createDueDateNotifications(tenantId: string): Promise<void> {
 const dueNotificationTimer = setInterval(() => {
   void (async () => {
     try {
-      const tenants = await db.select({ id: tenantsTable.id }).from(tenantsTable);
-      for (const tenant of tenants) await createDueDateNotifications(tenant.id);
+      // The platform database and every active company database.
+      await forEachWorkspaceDatabase(
+        async () => {
+          const tenants = await db.select({ id: tenantsTable.id }).from(tenantsTable);
+          for (const tenant of tenants) await createDueDateNotifications(tenant.id);
+        },
+        (error, companyId) =>
+          console.error(`FlowBuilder due-date notification sweep failed (${companyId ?? "platform database"})`, error),
+      );
     } catch (error) {
       console.error("FlowBuilder due-date notification sweep failed", error);
     }
@@ -2597,180 +2553,6 @@ router.get("/reports/overview", async (_req, res): Promise<void> => {
       workload,
     }),
   );
-});
-
-router.get("/platform/tenants", async (_req, res): Promise<void> => {
-  const member = currentMember(res);
-  if (!(await requirePlatformAdmin(member, res))) return;
-  const tenants = await db
-    .select()
-    .from(tenantsTable)
-    .orderBy(desc(tenantsTable.createdAt))
-    .limit(2000);
-  res.json(
-    ListPlatformTenantsResponse.parse(
-      await Promise.all(tenants.map(platformTenantResponse)),
-    ),
-  );
-});
-
-router.post("/platform/tenants", async (req, res): Promise<void> => {
-  const member = currentMember(res);
-  if (!(await requirePlatformAdmin(member, res))) return;
-  const parsed = CreatePlatformTenantBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
-  const email = parsed.data.adminEmail.trim().toLowerCase();
-  const branding = parsed.data.branding;
-  if (
-    !validBrandingUrl(branding?.logoUrl) ||
-    (branding?.primaryColor && !/^#[0-9a-fA-F]{6}$/.test(branding.primaryColor)) ||
-    (branding?.customDomain && !/^(?=.{1,253}$)([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$/.test(branding.customDomain))
-  ) {
-    res.status(400).json({ error: "Check the logo URL, brand color, and custom domain." });
-    return;
-  }
-
-  const tenantId = crypto.randomUUID();
-  let invitationId: string;
-  try {
-    const invitation = await clerkClient.invitations.createInvitation({
-      emailAddress: email,
-      notify: true,
-      publicMetadata: { flowbuilderTenantId: tenantId },
-      redirectUrl: invitationRedirectUrl(req),
-    });
-    invitationId = invitation.id;
-  } catch (error) {
-    req.log.warn({ error, email }, "Unable to invite the first tenant admin");
-    res.status(409).json({
-      error: "The admin invitation could not be sent. Check that this email is available in Clerk.",
-    });
-    return;
-  }
-
-  const defaultRoles = [
-    { name: "Company Admin", description: "Manage workspace users, workflows, requests, and reports.", permissions: ["view", "create", "approve", "admin", "report"] },
-    { name: "Workflow Owner", description: "Build workflows and action assigned requests.", permissions: ["view", "create", "approve", "report"] },
-    { name: "Approver", description: "Review and action requests assigned to you.", permissions: ["view", "approve"] },
-    { name: "Requester", description: "Raise requests and track their status.", permissions: ["view", "create"] },
-  ] as const;
-  const roleIds = new Map(defaultRoles.map((role) => [role.name, crypto.randomUUID()]));
-  const adminId = crypto.randomUUID();
-  try {
-    const [tenant] = await db.transaction(async (tx) => {
-      const [createdTenant] = await tx
-        .insert(tenantsTable)
-        .values({
-          id: tenantId,
-          name: parsed.data.name.trim(),
-          plan: parsed.data.plan,
-          memberLimit: parsed.data.memberLimit,
-          requestLimit: parsed.data.requestLimit,
-          logoUrl: branding?.logoUrl ?? null,
-          primaryColor: branding?.primaryColor ?? null,
-          customDomain: branding?.customDomain?.toLowerCase() ?? null,
-        })
-        .returning();
-      await tx.insert(rolesTable).values(
-        defaultRoles.map((role) => ({
-          id: roleIds.get(role.name)!,
-          tenantId,
-          name: role.name,
-          description: role.description,
-          permissions: [...role.permissions],
-          isDefault: true,
-        })),
-      );
-      await tx.insert(usersTable).values({
-        id: adminId,
-        tenantId,
-        email,
-        name: parsed.data.adminName.trim(),
-        roleId: roleIds.get("Company Admin")!,
-        status: "invited",
-        clerkInvitationId: invitationId,
-      });
-      await tx.insert(auditEventsTable).values({
-        tenantId,
-        entityType: "workspace",
-        entityId: tenantId,
-        action: "Tenant provisioned",
-      });
-      return [createdTenant];
-    });
-    res.status(201).json(
-      CreatePlatformTenantResponse.parse(await platformTenantResponse(tenant)),
-    );
-  } catch (error) {
-    try {
-      await clerkClient.invitations.revokeInvitation(invitationId);
-    } catch (revokeError) {
-      req.log.warn({ revokeError, invitationId }, "Unable to revoke an uncommitted tenant invite");
-    }
-    req.log.error({ error, tenantId }, "Unable to provision tenant");
-    res.status(500).json({ error: "The tenant could not be provisioned." });
-  }
-});
-
-router.patch("/platform/tenants/:tenantId", async (req, res): Promise<void> => {
-  const member = currentMember(res);
-  if (!(await requirePlatformAdmin(member, res))) return;
-  const params = UpdatePlatformTenantParams.safeParse(req.params);
-  const parsed = UpdatePlatformTenantBody.safeParse(req.body);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
-    return;
-  }
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
-  if (
-    (parsed.data.branding && !validBrandingUrl(parsed.data.branding.logoUrl)) ||
-    (parsed.data.branding?.primaryColor && !/^#[0-9a-fA-F]{6}$/.test(parsed.data.branding.primaryColor)) ||
-    (parsed.data.branding?.customDomain && !/^(?=.{1,253}$)([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$/.test(parsed.data.branding.customDomain))
-  ) {
-    res.status(400).json({ error: "Check the logo URL, brand color, and custom domain." });
-    return;
-  }
-  const [existing] = await db
-    .select()
-    .from(tenantsTable)
-    .where(eq(tenantsTable.id, params.data.tenantId))
-    .limit(1);
-  if (!existing) {
-    res.status(404).json({ error: "Tenant not found." });
-    return;
-  }
-  const branding = parsed.data.branding;
-  const [updated] = await db
-    .update(tenantsTable)
-    .set({
-      ...(parsed.data.name === undefined ? {} : { name: parsed.data.name.trim() }),
-      ...(parsed.data.plan === undefined ? {} : { plan: parsed.data.plan }),
-      ...(parsed.data.memberLimit === undefined ? {} : { memberLimit: parsed.data.memberLimit }),
-      ...(parsed.data.requestLimit === undefined ? {} : { requestLimit: parsed.data.requestLimit }),
-      ...(branding === undefined
-        ? {}
-        : {
-            logoUrl: branding.logoUrl,
-            primaryColor: branding.primaryColor,
-            customDomain: branding.customDomain?.toLowerCase() ?? null,
-          }),
-    })
-    .where(eq(tenantsTable.id, existing.id))
-    .returning();
-  await recordAudit({
-    tenantId: existing.id,
-    actorUserId: member.id,
-    entityType: "tenant",
-    entityId: existing.id,
-    action: "Tenant plan or branding updated",
-  });
-  res.json(UpdatePlatformTenantResponse.parse(await platformTenantResponse(updated)));
 });
 
 router.use((error: unknown, _req: import("express").Request, res: Response, next: import("express").NextFunction) => {

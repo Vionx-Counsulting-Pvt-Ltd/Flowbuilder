@@ -5,10 +5,11 @@
  * FlowBuilder workflow, request, team, and reporting API
  * OpenAPI spec version: 0.2.0
  */
+import type { PlatformCompanyUpdateStatus } from './platformCompanyUpdateStatus';
 import type { PlatformPlan } from './platformPlan';
 import type { TenantBranding } from './tenantBranding';
 
-export interface PlatformTenantUpdate {
+export interface PlatformCompanyUpdate {
   /** @minLength 2 */
   name?: string;
   plan?: PlatformPlan;
@@ -17,4 +18,5 @@ export interface PlatformTenantUpdate {
   /** @minimum 1 */
   requestLimit?: number;
   branding?: TenantBranding;
+  status?: PlatformCompanyUpdateStatus;
 }

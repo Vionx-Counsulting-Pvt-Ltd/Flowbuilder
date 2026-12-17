@@ -35,6 +35,8 @@ jobs:
       # Placeholders: tests replace Clerk calls with fakes.
       CLERK_SECRET_KEY: sk_test_ci
       CLERK_PUBLISHABLE_KEY: pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
+      # Test-only key for encrypting company database passwords.
+      TENANT_DB_SECRET_KEY: Y2ktb25seS10ZXN0LWtleS1ub3QtYS1zZWNyZXQtMDE=
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -48,12 +50,12 @@ jobs:
       - name: Apply migrations
         run: pnpm db:migrate
       - name: Check migrations match the schema
-        # Fails when lib/db/src/schema changed without `pnpm db:generate`.
+        # Fails when a schema changed without `pnpm db:generate`.
         run: |
           pnpm db:generate
-          if [ -n "$(git status --porcelain lib/db/drizzle)" ]; then
-            echo "::error::The database schema changed but no migration was generated. Run 'pnpm db:generate' and commit lib/db/drizzle."
-            git status --porcelain lib/db/drizzle
+          if [ -n "$(git status --porcelain lib/db/drizzle lib/db/drizzle-control)" ]; then
+            echo "::error::A database schema changed but no migration was generated. Run 'pnpm db:generate' and commit lib/db/drizzle and lib/db/drizzle-control."
+            git status --porcelain lib/db/drizzle lib/db/drizzle-control
             exit 1
           fi
       - name: API tests
