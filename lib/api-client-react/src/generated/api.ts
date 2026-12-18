@@ -30,9 +30,11 @@ import type {
   ListRequestsParams,
   Notification,
   PersonOption,
-  PlatformTenant,
-  PlatformTenantInput,
-  PlatformTenantUpdate,
+  PlatformAuditEvent,
+  PlatformCompany,
+  PlatformCompanyInput,
+  PlatformCompanyUpdate,
+  PlatformSession,
   ReferenceDeleteResult,
   ReferenceRowInput,
   ReferenceRowsInput,
@@ -3210,20 +3212,20 @@ export function useGetStorageObject<TData = Awaited<ReturnType<typeof getStorage
 
 
 
-export const getListPlatformTenantsUrl = () => {
+export const getGetPlatformSessionUrl = () => {
 
 
 
 
-  return `/api/platform/tenants`
+  return `/api/platform/session`
 }
 
 /**
- * @summary List tenant usage for platform administrators
+ * @summary Whether the signed-in user is a platform administrator
  */
-export const listPlatformTenants = async ( options?: Parameters<typeof customFetch>[1]): Promise<PlatformTenant[]> => {
+export const getPlatformSession = async ( options?: Parameters<typeof customFetch>[1]): Promise<PlatformSession> => {
 
-  return customFetch<PlatformTenant[]>(getListPlatformTenantsUrl(),
+  return customFetch<PlatformSession>(getGetPlatformSessionUrl(),
   {
     ...options,
     method: 'GET'
@@ -3236,45 +3238,45 @@ export const listPlatformTenants = async ( options?: Parameters<typeof customFet
 
 
 
-export const getListPlatformTenantsQueryKey = () => {
+export const getGetPlatformSessionQueryKey = () => {
     return [
-    `/api/platform/tenants`
+    `/api/platform/session`
     ] as const;
     }
 
 
-export const getListPlatformTenantsQueryOptions = <TData = Awaited<ReturnType<typeof listPlatformTenants>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPlatformTenants>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetPlatformSessionQueryOptions = <TData = Awaited<ReturnType<typeof getPlatformSession>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPlatformSession>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListPlatformTenantsQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetPlatformSessionQueryKey();
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPlatformTenants>>> = ({ signal }) => listPlatformTenants({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPlatformSession>>> = ({ signal }) => getPlatformSession({ signal, ...requestOptions });
 
 
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPlatformTenants>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPlatformSession>>, TError, TData> & { queryKey: QueryKey }
 }
 
-export type ListPlatformTenantsQueryResult = NonNullable<Awaited<ReturnType<typeof listPlatformTenants>>>
-export type ListPlatformTenantsQueryError = ErrorType<void>
+export type GetPlatformSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getPlatformSession>>>
+export type GetPlatformSessionQueryError = ErrorType<unknown>
 
 
 /**
- * @summary List tenant usage for platform administrators
+ * @summary Whether the signed-in user is a platform administrator
  */
 
-export function useListPlatformTenants<TData = Awaited<ReturnType<typeof listPlatformTenants>>, TError = ErrorType<void>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPlatformTenants>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export function useGetPlatformSession<TData = Awaited<ReturnType<typeof getPlatformSession>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPlatformSession>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getListPlatformTenantsQueryOptions(options)
+  const queryOptions = getGetPlatformSessionQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -3287,18 +3289,95 @@ export function useListPlatformTenants<TData = Awaited<ReturnType<typeof listPla
 
 
 
-export const getCreatePlatformTenantUrl = () => {
+export const getListPlatformCompaniesUrl = () => {
 
 
 
 
-  return `/api/platform/tenants`
+  return `/api/platform/companies`
 }
 
 /**
- * @summary Provision a tenant and invite its first company admin
+ * @summary List companies with their database and usage
  */
-export const createPlatformTenant = async (platformTenantInput: PlatformTenantInput, options?: Parameters<typeof customFetch>[1]): Promise<PlatformTenant> => {
+export const listPlatformCompanies = async ( options?: Parameters<typeof customFetch>[1]): Promise<PlatformCompany[]> => {
+
+  return customFetch<PlatformCompany[]>(getListPlatformCompaniesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPlatformCompaniesQueryKey = () => {
+    return [
+    `/api/platform/companies`
+    ] as const;
+    }
+
+
+export const getListPlatformCompaniesQueryOptions = <TData = Awaited<ReturnType<typeof listPlatformCompanies>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPlatformCompanies>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPlatformCompaniesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPlatformCompanies>>> = ({ signal }) => listPlatformCompanies({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPlatformCompanies>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListPlatformCompaniesQueryResult = NonNullable<Awaited<ReturnType<typeof listPlatformCompanies>>>
+export type ListPlatformCompaniesQueryError = ErrorType<void>
+
+
+/**
+ * @summary List companies with their database and usage
+ */
+
+export function useListPlatformCompanies<TData = Awaited<ReturnType<typeof listPlatformCompanies>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPlatformCompanies>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListPlatformCompaniesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreatePlatformCompanyUrl = () => {
+
+
+
+
+  return `/api/platform/companies`
+}
+
+/**
+ * @summary Create a company, provision its own database, and invite its first admin
+ */
+export const createPlatformCompany = async (platformCompanyInput: PlatformCompanyInput, options?: Parameters<typeof customFetch>[1]): Promise<PlatformCompany> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -3314,12 +3393,12 @@ export const createPlatformTenant = async (platformTenantInput: PlatformTenantIn
     }
     return headers;
   };
-return customFetch<PlatformTenant>(getCreatePlatformTenantUrl(),
+return customFetch<PlatformCompany>(getCreatePlatformCompanyUrl(),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(platformTenantInput)
+    body: JSON.stringify(platformCompanyInput)
   }
 );}
 
@@ -3327,13 +3406,13 @@ return customFetch<PlatformTenant>(getCreatePlatformTenantUrl(),
 
 
 
-export const getCreatePlatformTenantMutationKey = () => ['createPlatformTenant'] as const;
+export const getCreatePlatformCompanyMutationKey = () => ['createPlatformCompany'] as const;
 
-export const getCreatePlatformTenantMutationOptions = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPlatformTenant>>, TError,CreatePlatformTenantMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createPlatformTenant>>, TError,CreatePlatformTenantMutationVariables, TContext> => {
+export const getCreatePlatformCompanyMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPlatformCompany>>, TError,CreatePlatformCompanyMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createPlatformCompany>>, TError,CreatePlatformCompanyMutationVariables, TContext> => {
 
-const mutationKey = getCreatePlatformTenantMutationKey();
+const mutationKey = getCreatePlatformCompanyMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -3343,10 +3422,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPlatformTenant>>, CreatePlatformTenantMutationVariables> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPlatformCompany>>, CreatePlatformCompanyMutationVariables> = (props) => {
           const {data} = props ?? {};
 
-          return  createPlatformTenant(data,requestOptions)
+          return  createPlatformCompany(data,requestOptions)
         }
 
 
@@ -3356,38 +3435,115 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type CreatePlatformTenantMutationResult = NonNullable<Awaited<ReturnType<typeof createPlatformTenant>>>
-    export type CreatePlatformTenantMutationBody = BodyType<PlatformTenantInput>
-    export type CreatePlatformTenantMutationError = ErrorType<unknown>
-    export type CreatePlatformTenantMutationVariables = {data: BodyType<PlatformTenantInput>}
+    export type CreatePlatformCompanyMutationResult = NonNullable<Awaited<ReturnType<typeof createPlatformCompany>>>
+    export type CreatePlatformCompanyMutationBody = BodyType<PlatformCompanyInput>
+    export type CreatePlatformCompanyMutationError = ErrorType<void>
+    export type CreatePlatformCompanyMutationVariables = {data: BodyType<PlatformCompanyInput>}
 
     /**
- * @summary Provision a tenant and invite its first company admin
+ * @summary Create a company, provision its own database, and invite its first admin
  */
-export const useCreatePlatformTenant = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPlatformTenant>>, TError,CreatePlatformTenantMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useCreatePlatformCompany = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPlatformCompany>>, TError,CreatePlatformCompanyMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
-        Awaited<ReturnType<typeof createPlatformTenant>>,
+        Awaited<ReturnType<typeof createPlatformCompany>>,
         TError,
-        CreatePlatformTenantMutationVariables,
+        CreatePlatformCompanyMutationVariables,
         TContext
       > => {
-      return useMutation(getCreatePlatformTenantMutationOptions(options));
+      return useMutation(getCreatePlatformCompanyMutationOptions(options));
     }
 
-export const getUpdatePlatformTenantUrl = (tenantId: string,) => {
+export const getGetPlatformCompanyUrl = (companyId: string,) => {
 
 
 
 
-  return `/api/platform/tenants/${tenantId}`
+  return `/api/platform/companies/${companyId}`
 }
 
 /**
- * @summary Update tenant plan, limits, and white-label settings
+ * @summary Get one company
  */
-export const updatePlatformTenant = async (tenantId: string,
-    platformTenantUpdate: PlatformTenantUpdate, options?: Parameters<typeof customFetch>[1]): Promise<PlatformTenant> => {
+export const getPlatformCompany = async (companyId: string, options?: Parameters<typeof customFetch>[1]): Promise<PlatformCompany> => {
+
+  return customFetch<PlatformCompany>(getGetPlatformCompanyUrl(companyId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPlatformCompanyQueryKey = (companyId: string,) => {
+    return [
+    `/api/platform/companies/${companyId}`
+    ] as const;
+    }
+
+
+export const getGetPlatformCompanyQueryOptions = <TData = Awaited<ReturnType<typeof getPlatformCompany>>, TError = ErrorType<void>>(companyId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPlatformCompany>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPlatformCompanyQueryKey(companyId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPlatformCompany>>> = ({ signal }) => getPlatformCompany(companyId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: companyId !== null && companyId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPlatformCompany>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPlatformCompanyQueryResult = NonNullable<Awaited<ReturnType<typeof getPlatformCompany>>>
+export type GetPlatformCompanyQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get one company
+ */
+
+export function useGetPlatformCompany<TData = Awaited<ReturnType<typeof getPlatformCompany>>, TError = ErrorType<void>>(
+ companyId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPlatformCompany>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPlatformCompanyQueryOptions(companyId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdatePlatformCompanyUrl = (companyId: string,) => {
+
+
+
+
+  return `/api/platform/companies/${companyId}`
+}
+
+/**
+ * @summary Update a company's name, plan, limits, white-label settings, or status
+ */
+export const updatePlatformCompany = async (companyId: string,
+    platformCompanyUpdate: PlatformCompanyUpdate, options?: Parameters<typeof customFetch>[1]): Promise<PlatformCompany> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -3403,12 +3559,12 @@ export const updatePlatformTenant = async (tenantId: string,
     }
     return headers;
   };
-return customFetch<PlatformTenant>(getUpdatePlatformTenantUrl(tenantId),
+return customFetch<PlatformCompany>(getUpdatePlatformCompanyUrl(companyId),
   {
     ...options,
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(platformTenantUpdate)
+    body: JSON.stringify(platformCompanyUpdate)
   }
 );}
 
@@ -3416,13 +3572,13 @@ return customFetch<PlatformTenant>(getUpdatePlatformTenantUrl(tenantId),
 
 
 
-export const getUpdatePlatformTenantMutationKey = () => ['updatePlatformTenant'] as const;
+export const getUpdatePlatformCompanyMutationKey = () => ['updatePlatformCompany'] as const;
 
-export const getUpdatePlatformTenantMutationOptions = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePlatformTenant>>, TError,UpdatePlatformTenantMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updatePlatformTenant>>, TError,UpdatePlatformTenantMutationVariables, TContext> => {
+export const getUpdatePlatformCompanyMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePlatformCompany>>, TError,UpdatePlatformCompanyMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updatePlatformCompany>>, TError,UpdatePlatformCompanyMutationVariables, TContext> => {
 
-const mutationKey = getUpdatePlatformTenantMutationKey();
+const mutationKey = getUpdatePlatformCompanyMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -3432,10 +3588,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePlatformTenant>>, UpdatePlatformTenantMutationVariables> = (props) => {
-          const {tenantId,data} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePlatformCompany>>, UpdatePlatformCompanyMutationVariables> = (props) => {
+          const {companyId,data} = props ?? {};
 
-          return  updatePlatformTenant(tenantId,data,requestOptions)
+          return  updatePlatformCompany(companyId,data,requestOptions)
         }
 
 
@@ -3445,22 +3601,247 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type UpdatePlatformTenantMutationResult = NonNullable<Awaited<ReturnType<typeof updatePlatformTenant>>>
-    export type UpdatePlatformTenantMutationBody = BodyType<PlatformTenantUpdate>
-    export type UpdatePlatformTenantMutationError = ErrorType<void>
-    export type UpdatePlatformTenantMutationVariables = {tenantId: string;data: BodyType<PlatformTenantUpdate>}
+    export type UpdatePlatformCompanyMutationResult = NonNullable<Awaited<ReturnType<typeof updatePlatformCompany>>>
+    export type UpdatePlatformCompanyMutationBody = BodyType<PlatformCompanyUpdate>
+    export type UpdatePlatformCompanyMutationError = ErrorType<void>
+    export type UpdatePlatformCompanyMutationVariables = {companyId: string;data: BodyType<PlatformCompanyUpdate>}
 
     /**
- * @summary Update tenant plan, limits, and white-label settings
+ * @summary Update a company's name, plan, limits, white-label settings, or status
  */
-export const useUpdatePlatformTenant = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePlatformTenant>>, TError,UpdatePlatformTenantMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useUpdatePlatformCompany = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePlatformCompany>>, TError,UpdatePlatformCompanyMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
-        Awaited<ReturnType<typeof updatePlatformTenant>>,
+        Awaited<ReturnType<typeof updatePlatformCompany>>,
         TError,
-        UpdatePlatformTenantMutationVariables,
+        UpdatePlatformCompanyMutationVariables,
         TContext
       > => {
-      return useMutation(getUpdatePlatformTenantMutationOptions(options));
+      return useMutation(getUpdatePlatformCompanyMutationOptions(options));
     }
+
+export const getRetryPlatformCompanyProvisioningUrl = (companyId: string,) => {
+
+
+
+
+  return `/api/platform/companies/${companyId}/retry-provisioning`
+}
+
+/**
+ * @summary Retry provisioning a company database that failed or stalled
+ */
+export const retryPlatformCompanyProvisioning = async (companyId: string, options?: Parameters<typeof customFetch>[1]): Promise<PlatformCompany> => {
+
+  return customFetch<PlatformCompany>(getRetryPlatformCompanyProvisioningUrl(companyId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRetryPlatformCompanyProvisioningMutationKey = () => ['retryPlatformCompanyProvisioning'] as const;
+
+export const getRetryPlatformCompanyProvisioningMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryPlatformCompanyProvisioning>>, TError,RetryPlatformCompanyProvisioningMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof retryPlatformCompanyProvisioning>>, TError,RetryPlatformCompanyProvisioningMutationVariables, TContext> => {
+
+const mutationKey = getRetryPlatformCompanyProvisioningMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof retryPlatformCompanyProvisioning>>, RetryPlatformCompanyProvisioningMutationVariables> = (props) => {
+          const {companyId} = props ?? {};
+
+          return  retryPlatformCompanyProvisioning(companyId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RetryPlatformCompanyProvisioningMutationResult = NonNullable<Awaited<ReturnType<typeof retryPlatformCompanyProvisioning>>>
+
+    export type RetryPlatformCompanyProvisioningMutationError = ErrorType<void>
+    export type RetryPlatformCompanyProvisioningMutationVariables = {companyId: string}
+
+    /**
+ * @summary Retry provisioning a company database that failed or stalled
+ */
+export const useRetryPlatformCompanyProvisioning = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryPlatformCompanyProvisioning>>, TError,RetryPlatformCompanyProvisioningMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof retryPlatformCompanyProvisioning>>,
+        TError,
+        RetryPlatformCompanyProvisioningMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRetryPlatformCompanyProvisioningMutationOptions(options));
+    }
+
+export const getResendPlatformCompanyInvitationUrl = (companyId: string,) => {
+
+
+
+
+  return `/api/platform/companies/${companyId}/resend-invitation`
+}
+
+/**
+ * @summary Send the first admin's invitation again
+ */
+export const resendPlatformCompanyInvitation = async (companyId: string, options?: Parameters<typeof customFetch>[1]): Promise<PlatformCompany> => {
+
+  return customFetch<PlatformCompany>(getResendPlatformCompanyInvitationUrl(companyId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getResendPlatformCompanyInvitationMutationKey = () => ['resendPlatformCompanyInvitation'] as const;
+
+export const getResendPlatformCompanyInvitationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resendPlatformCompanyInvitation>>, TError,ResendPlatformCompanyInvitationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resendPlatformCompanyInvitation>>, TError,ResendPlatformCompanyInvitationMutationVariables, TContext> => {
+
+const mutationKey = getResendPlatformCompanyInvitationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resendPlatformCompanyInvitation>>, ResendPlatformCompanyInvitationMutationVariables> = (props) => {
+          const {companyId} = props ?? {};
+
+          return  resendPlatformCompanyInvitation(companyId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResendPlatformCompanyInvitationMutationResult = NonNullable<Awaited<ReturnType<typeof resendPlatformCompanyInvitation>>>
+
+    export type ResendPlatformCompanyInvitationMutationError = ErrorType<void>
+    export type ResendPlatformCompanyInvitationMutationVariables = {companyId: string}
+
+    /**
+ * @summary Send the first admin's invitation again
+ */
+export const useResendPlatformCompanyInvitation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resendPlatformCompanyInvitation>>, TError,ResendPlatformCompanyInvitationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof resendPlatformCompanyInvitation>>,
+        TError,
+        ResendPlatformCompanyInvitationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResendPlatformCompanyInvitationMutationOptions(options));
+    }
+
+export const getListPlatformAuditEventsUrl = () => {
+
+
+
+
+  return `/api/platform/audit-events`
+}
+
+/**
+ * @summary Recent platform administration activity
+ */
+export const listPlatformAuditEvents = async ( options?: Parameters<typeof customFetch>[1]): Promise<PlatformAuditEvent[]> => {
+
+  return customFetch<PlatformAuditEvent[]>(getListPlatformAuditEventsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPlatformAuditEventsQueryKey = () => {
+    return [
+    `/api/platform/audit-events`
+    ] as const;
+    }
+
+
+export const getListPlatformAuditEventsQueryOptions = <TData = Awaited<ReturnType<typeof listPlatformAuditEvents>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPlatformAuditEvents>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPlatformAuditEventsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPlatformAuditEvents>>> = ({ signal }) => listPlatformAuditEvents({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPlatformAuditEvents>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListPlatformAuditEventsQueryResult = NonNullable<Awaited<ReturnType<typeof listPlatformAuditEvents>>>
+export type ListPlatformAuditEventsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Recent platform administration activity
+ */
+
+export function useListPlatformAuditEvents<TData = Awaited<ReturnType<typeof listPlatformAuditEvents>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPlatformAuditEvents>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListPlatformAuditEventsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 

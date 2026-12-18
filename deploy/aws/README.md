@@ -57,15 +57,29 @@ aws cloudformation describe-stacks --region ap-southeast-1 --stack-name flowbuil
 ### 2. App secrets (one per environment)
 
 In the Neon console, open project FlowBuilder, choose the branch, then **Connect**:
-- the **pooled** string (host contains `-pooler`) goes into the AWS secret below;
-- the **direct** string goes into GitHub as `NEON_DIRECT_URL` (step 3), for migrations.
+- the **pooled** string (host contains `-pooler`) goes into the AWS secret below as `DATABASE_URL`;
+- the **direct** string goes into the AWS secret as `TENANT_DATABASE_ADMIN_URL`
+  (the API uses it to create each company's database and role), and into
+  GitHub as `NEON_DIRECT_URL` (step 3), for migrations.
 
-Create the secret with the pooled string and your Clerk secret key:
+Generate a key that encrypts the company database passwords. Keep a copy
+somewhere safe: if it is lost or changed, the API can no longer open existing
+company databases.
 ```bash
-aws secretsmanager create-secret --region ap-southeast-1 --name flowbuilder/staging/app --secret-string '{"DATABASE_URL":"postgresql://...-pooler.../flowbuilder?sslmode=require","CLERK_SECRET_KEY":"sk_test_..."}'
+openssl rand -base64 32
 ```
-Repeat with `flowbuilder/production/app` (production branch, Clerk production key).
-Note each secret's ARN.
+
+Create the secret with these four values:
+```bash
+aws secretsmanager create-secret --region ap-southeast-1 --name flowbuilder/staging/app --secret-string '{"DATABASE_URL":"postgresql://...-pooler.../flowbuilder?sslmode=require","TENANT_DATABASE_ADMIN_URL":"postgresql://.../flowbuilder?sslmode=require","CLERK_SECRET_KEY":"sk_test_...","TENANT_DB_SECRET_KEY":"<generated key>"}'
+```
+Repeat with `flowbuilder/production/app` (production branch, Clerk production
+key, its own generated key). Note each secret's ARN.
+
+Each company created in the platform console becomes a database
+`fb_<short-name>` with its own role on the same Neon branch. Neon limits the
+number of databases per branch (500 at the time of writing; check the limits
+for your Neon plan).
 
 ### 3. GitHub environments
 
@@ -104,6 +118,10 @@ Until the required values are set, the Deploy workflow skips with a warning.
   the DNS records Clerk lists, or proxy Clerk through the API by setting
   `CLERK_PROXY_URL=https://<domain>/api/__clerk` and the same proxy URL in Clerk.
 
+Make the first platform administrator: in the Clerk dashboard, open your user
+and set its **public metadata** to `{"flowbuilderPlatformAdmin": true}`. Then
+open `https://<app address>/platform` to create companies.
+
 ### 5. Deploy
 
 - **Staging:** push to `main`, or run Actions > Deploy with `staging`.
@@ -111,7 +129,8 @@ Until the required values are set, the Deploy workflow skips with a warning.
 
 Each deploy:
 1. builds and pushes the API image, tagged with the commit;
-2. applies database migrations to that environment's Neon branch;
+2. applies the platform database migrations to that environment's Neon branch
+   (each company database is migrated by the API when it first opens it);
 3. updates the CloudFormation stack and waits until the new API tasks are
    healthy (a failed rollout rolls back automatically);
 4. builds the web app, uploads it to S3 and refreshes `index.html` in CloudFront.
@@ -181,7 +200,14 @@ directly. To also encrypt that hop:
 - **Roll back:** run Actions > Deploy from the earlier commit (choose it under "Use workflow from").
   The image for that commit is reused.
 - **Database restore:** Neon's point-in-time restore on the branch. The window
-  is set in the Neon project settings; 1 day is the current setting.
+  is set in the Neon project settings; 1 day is the current setting. A restore
+  covers the platform database and every company database on the branch.
+  To restore one company only, restore the branch to a new branch and copy
+  that company's database back with `pg_dump`/`pg_restore`.
+- **Companies:** create, suspend and reactivate them in the platform console
+  (`/platform`). Suspending keeps the data; deleting a company's database is a
+  manual step on purpose (`DROP DATABASE fb_<name>; DROP ROLE fb_<name>_app;`
+  as the owner, then remove its `platform_companies` row).
 - **Scaling:** `DESIRED_COUNT` and `MAX_COUNT`. Tasks scale on CPU (target 60%).
 - **Neon compute:** the project uses 1 CU with default scale-to-zero. For
   production, consider autoscaling (for example 0.5 to 2 CU) and turning

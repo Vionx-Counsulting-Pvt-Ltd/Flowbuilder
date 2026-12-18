@@ -8,14 +8,21 @@
 import type { PlatformPlan } from './platformPlan';
 import type { TenantBranding } from './tenantBranding';
 
-export interface PlatformTenant {
-  id: string;
+export interface PlatformCompanyInput {
+  /** @minLength 2 */
   name: string;
+  /**
+     * @minLength 1
+     * @maxLength 40
+     */
+  slug?: string;
+  /** @minLength 2 */
+  adminName: string;
+  adminEmail: string;
   plan: PlatformPlan;
+  /** @minimum 1 */
   memberLimit: number;
+  /** @minimum 1 */
   requestLimit: number;
-  memberCount: number;
-  requestCount: number;
-  branding: TenantBranding;
-  createdAt: Date;
+  branding?: TenantBranding;
 }

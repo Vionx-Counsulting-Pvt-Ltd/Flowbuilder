@@ -989,3 +989,4 @@
 .modal-footer-btn:disabled { cursor: not-allowed; opacity: .5; }
 .modal-footer-btn:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
 @media (max-width: 420px) { .modal-actions .modal-footer-btn { flex: 1 1 100%; } }
+.workspace-unavailable-actions{display:flex;gap:18px;align-items:center;margin-top:18px}.workspace-unavailable-actions button{background:none;border:0;padding:0;cursor:pointer}

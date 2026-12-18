@@ -14,7 +14,7 @@ import {
   getGetCurrentUserQueryKey, getGetDashboardQueryKey, getGetReportOverviewQueryKey, getGetRequestQueryKey,
   getGetWorkflowQueryKey, getListNotificationsQueryKey, getListRequestsQueryKey, getListRolesQueryKey,
   getListUsersQueryKey, getListWorkflowsQueryKey, useActOnRequest, useCreateRequest, useCreateRole,
-  useCreateUser, useCreateWorkflow, useDeleteWorkflow, useGetCurrentUser, useGetDashboard, useGetReportOverview,
+  useCreateUser, useCreateWorkflow, useDeleteWorkflow, useGetCurrentUser, useGetDashboard, useGetPlatformSession, useGetReportOverview,
   useGetRequest, useGetWorkflow, useListNotifications, useListPeople, useListRequests, useListRoles, useListUsers,
   useListWorkflows, useMarkNotificationRead, useUpdateRole, useUpdateUser, useUpdateWorkflow,
 } from '@workspace/api-client-react';
@@ -32,7 +32,7 @@ import RequestDecisionCard from './components/RequestDecisionCard';
 import ResendInvitationButton from './components/ResendInvitationButton';
 import TablesPage from './pages/TablesPage';
 import BulkUserImport from './BulkUserImport';
-import PlatformAdminPage from './PlatformAdminPage';
+import PlatformConsole from './PlatformConsole';
 import { requestGuardedAction, useGuardedLocation } from './lib/guarded-location';
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
@@ -156,7 +156,7 @@ const nav = [
   { href: '/tables', label: 'Tables', icon: ListChecks },
   { href: '/team', label: 'Team', icon: Users },
   { href: '/reports', label: 'Reports', icon: Activity },
-  { href: '/platform', label: 'Platform tenants', icon: Building2 },
+  { href: '/platform', label: 'Platform console', icon: Building2 },
 ];
 function HomeRedirect() {
   return <><Show when="signed-in"><Redirect to="/dashboard" /></Show><Show when="signed-out"><VionxLanding /></Show></>;
@@ -188,6 +188,8 @@ function AppFrame() {
     '--sidebar-primary': hexToHsl(tenantColor),
     '--chart-1': hexToHsl(tenantColor),
   } as CSSProperties) : undefined;
+  const workspaceErrorStatus = (current.error as { status?: number } | null)?.status;
+  if (current.isError && (workspaceErrorStatus === 403 || workspaceErrorStatus === 503)) return <WorkspaceUnavailable error={current.error} />;
   return <div className="app-shell flex" style={themeStyle}>
     <aside className={cx('sidebar fixed inset-y-0 left-0 z-40 flex w-[248px] flex-col transition-transform md:translate-x-0', mobileNav ? 'translate-x-0' : '-translate-x-full')}>
       <Link href="/dashboard" className="sidebar-brand"><img src={current.data?.branding.logoUrl || `${basePath}/logo.svg`} alt={current.data?.tenantName ? `${current.data.tenantName} logo` : ''} /><span>flowbuilder</span><span className="workspace-label">WORKSPACE</span></Link>
@@ -211,7 +213,6 @@ function AppFrame() {
         <Route path="/requests/:requestId" component={RequestDetailPage} />
         <Route path="/team" component={TeamPage} />
         <Route path="/reports" component={ReportsPage} />
-         <Route path="/platform" component={PlatformAdminRoute} />
         <Route path="/notifications" component={NotificationsPage} />
         <Route component={NotFoundPage} />
       </Switch></div>
@@ -237,13 +238,16 @@ function ClerkQueryClientCacheInvalidator() {
 }
 function ProtectedFrame() { return <><Show when="signed-in"><AccountSignOutListener /><AppFrame /></Show><Show when="signed-out"><Redirect to="/" /></Show></>; }
 
-function PlatformAdminRoute() {
-  const current = useGetCurrentUser();
-  return <LoadState loading={current.isLoading} error={current.isError} retry={() => void current.refetch()}>
-    {current.data?.isPlatformAdmin
-      ? <PlatformAdminPage />
-      : <PageHeading eyebrow="PLATFORM ACCESS" title="Platform owner access required" description="This console is restricted to users marked as platform administrators in Clerk." />}
-  </LoadState>;
+function PlatformFrame() { return <><Show when="signed-in"><AccountSignOutListener /><PlatformConsole basePath={basePath} /></Show><Show when="signed-out"><Redirect to="/sign-in" /></Show></>; }
+
+// Shown instead of the workspace when the signed-in account has no usable
+// company workspace: not invited yet, company suspended, or still being set up.
+function WorkspaceUnavailable({ error }: { error: unknown }) {
+  const platform = useGetPlatformSession();
+  const data = (error as { data?: { error?: string; code?: string } } | null)?.data;
+  if (data?.code === 'no_workspace' && platform.data?.isPlatformAdmin) return <Redirect to="/platform" />;
+  return <div className="auth-wrap"><div className="auth-context"><Link href="/" className="brand"><img src={`${basePath}/logo.svg`} alt="" /><span>flowbuilder</span></Link><p>{data?.error || 'Your workspace is not available right now.'}</p>
+    <div className="workspace-unavailable-actions">{platform.data?.isPlatformAdmin && <Link href="/platform" className="text-link">Open the platform console <ArrowRight size={14} /></Link>}<button type="button" className="text-link" onClick={() => window.dispatchEvent(new Event('flowbuilder:signout'))}>Sign out</button></div></div></div>;
 }
 function AuthPage({ mode }: { mode: 'in' | 'up' }) { return mode === 'in' ? <SignInPage /> : <SignupPage />; }
 function Router() {
@@ -253,6 +257,8 @@ function Router() {
       <Route path="/" component={HomeRedirect} />
       <Route path="/sign-in/*?" component={() => <AuthPage mode="in" />} />
       <Route path="/sign-up/*?" component={() => <AuthPage mode="up" />} />
+      <Route path="/platform" component={PlatformFrame} />
+      <Route path="/platform/*" component={PlatformFrame} />
       <Route component={ProtectedFrame} />
     </Switch></QueryClientProvider>
   </ClerkProvider>;

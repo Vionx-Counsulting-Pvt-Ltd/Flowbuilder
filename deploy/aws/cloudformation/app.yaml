@@ -30,7 +30,10 @@ Parameters:
     Type: String
     Description: >-
       Secrets Manager secret (created beforehand) holding a JSON object with the
-      keys DATABASE_URL (Neon pooled connection string) and CLERK_SECRET_KEY.
+      keys DATABASE_URL (Neon pooled connection string), CLERK_SECRET_KEY,
+      TENANT_DATABASE_ADMIN_URL (Neon direct connection string, used to create
+      company databases) and TENANT_DB_SECRET_KEY (openssl rand -base64 32;
+      encrypts company database passwords - never change or lose it).
   ClerkPublishableKey:
     Type: String
     Description: Clerk publishable key (pk_...). Not secret.
@@ -521,11 +524,19 @@ Resources:
             - { Name: PG_POOL_MAX, Value: "10" }
             - { Name: PG_IDLE_TIMEOUT_MS, Value: "30000" }
             - { Name: PG_CONNECTION_TIMEOUT_MS, Value: "10000" }
+            # Companies are created in the platform console; nobody gets a
+            # workspace just by signing up.
+            - { Name: ALLOW_SELF_SERVICE_WORKSPACES, Value: "false" }
+            - { Name: TENANT_PG_POOL_MAX, Value: "5" }
           Secrets:
             - Name: DATABASE_URL
               ValueFrom: !Sub "${AppSecretArn}:DATABASE_URL::"
             - Name: CLERK_SECRET_KEY
               ValueFrom: !Sub "${AppSecretArn}:CLERK_SECRET_KEY::"
+            - Name: TENANT_DATABASE_ADMIN_URL
+              ValueFrom: !Sub "${AppSecretArn}:TENANT_DATABASE_ADMIN_URL::"
+            - Name: TENANT_DB_SECRET_KEY
+              ValueFrom: !Sub "${AppSecretArn}:TENANT_DB_SECRET_KEY::"
           LogConfiguration:
             LogDriver: awslogs
             Options:

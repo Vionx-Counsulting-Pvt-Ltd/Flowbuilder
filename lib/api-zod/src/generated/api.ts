@@ -2146,40 +2146,64 @@ export const GetStorageObjectResponse = zod.unknown()
 
 
 /**
- * @summary List tenant usage for platform administrators
+ * @summary Whether the signed-in user is a platform administrator
  */
-export const ListPlatformTenantsResponseItem = zod.object({
+export const GetPlatformSessionResponse = zod.object({
+  "isPlatformAdmin": zod.boolean(),
+  "name": zod.string(),
+  "email": zod.string()
+})
+
+
+/**
+ * @summary List companies with their database and usage
+ */
+export const ListPlatformCompaniesResponseItem = zod.object({
   "id": zod.string(),
   "name": zod.string(),
+  "slug": zod.string(),
+  "status": zod.enum(['provisioning', 'active', 'suspended', 'failed']),
+  "adminName": zod.string(),
+  "adminEmail": zod.string(),
   "plan": zod.enum(['starter', 'professional', 'enterprise']),
   "memberLimit": zod.number().int(),
   "requestLimit": zod.number().int(),
-  "memberCount": zod.number().int(),
-  "requestCount": zod.number().int(),
+  "memberCount": zod.number().int().nullable(),
+  "requestCount": zod.number().int().nullable(),
   "branding": zod.object({
   "logoUrl": zod.string().nullable(),
   "primaryColor": zod.string().nullable(),
   "customDomain": zod.string().nullable()
 }),
-  "createdAt": zod.coerce.date()
+  "database": zod.object({
+  "name": zod.string(),
+  "role": zod.string()
+}),
+  "provisioningError": zod.string().nullable(),
+  "invitationSent": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "provisionedAt": zod.coerce.date().nullable()
 })
-export const ListPlatformTenantsResponse = zod.array(ListPlatformTenantsResponseItem)
+export const ListPlatformCompaniesResponse = zod.array(ListPlatformCompaniesResponseItem)
 
 
 /**
- * @summary Provision a tenant and invite its first company admin
+ * @summary Create a company, provision its own database, and invite its first admin
  */
-export const createPlatformTenantBodyNameMin = 2;
+export const createPlatformCompanyBodyNameMin = 2;
 
-export const createPlatformTenantBodyAdminNameMin = 2;
+export const createPlatformCompanyBodySlugMax = 40;
+
+export const createPlatformCompanyBodyAdminNameMin = 2;
 
 
 
 
 
-export const CreatePlatformTenantBody = zod.object({
-  "name": zod.string().min(createPlatformTenantBodyNameMin),
-  "adminName": zod.string().min(createPlatformTenantBodyAdminNameMin),
+export const CreatePlatformCompanyBody = zod.object({
+  "name": zod.string().min(createPlatformCompanyBodyNameMin),
+  "slug": zod.string().min(1).max(createPlatformCompanyBodySlugMax).optional(),
+  "adminName": zod.string().min(createPlatformCompanyBodyAdminNameMin),
   "adminEmail": zod.string().email(),
   "plan": zod.enum(['starter', 'professional', 'enterprise']),
   "memberLimit": zod.number().int().min(1),
@@ -2191,38 +2215,84 @@ export const CreatePlatformTenantBody = zod.object({
 }).optional()
 })
 
-export const CreatePlatformTenantResponse = zod.object({
+export const CreatePlatformCompanyResponse = zod.object({
   "id": zod.string(),
   "name": zod.string(),
+  "slug": zod.string(),
+  "status": zod.enum(['provisioning', 'active', 'suspended', 'failed']),
+  "adminName": zod.string(),
+  "adminEmail": zod.string(),
   "plan": zod.enum(['starter', 'professional', 'enterprise']),
   "memberLimit": zod.number().int(),
   "requestLimit": zod.number().int(),
-  "memberCount": zod.number().int(),
-  "requestCount": zod.number().int(),
+  "memberCount": zod.number().int().nullable(),
+  "requestCount": zod.number().int().nullable(),
   "branding": zod.object({
   "logoUrl": zod.string().nullable(),
   "primaryColor": zod.string().nullable(),
   "customDomain": zod.string().nullable()
 }),
-  "createdAt": zod.coerce.date()
+  "database": zod.object({
+  "name": zod.string(),
+  "role": zod.string()
+}),
+  "provisioningError": zod.string().nullable(),
+  "invitationSent": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "provisionedAt": zod.coerce.date().nullable()
 })
 
 
 /**
- * @summary Update tenant plan, limits, and white-label settings
+ * @summary Get one company
  */
-export const UpdatePlatformTenantParams = zod.object({
-  "tenantId": zod.coerce.string()
+export const GetPlatformCompanyParams = zod.object({
+  "companyId": zod.coerce.string()
 })
 
-export const updatePlatformTenantBodyNameMin = 2;
+export const GetPlatformCompanyResponse = zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "slug": zod.string(),
+  "status": zod.enum(['provisioning', 'active', 'suspended', 'failed']),
+  "adminName": zod.string(),
+  "adminEmail": zod.string(),
+  "plan": zod.enum(['starter', 'professional', 'enterprise']),
+  "memberLimit": zod.number().int(),
+  "requestLimit": zod.number().int(),
+  "memberCount": zod.number().int().nullable(),
+  "requestCount": zod.number().int().nullable(),
+  "branding": zod.object({
+  "logoUrl": zod.string().nullable(),
+  "primaryColor": zod.string().nullable(),
+  "customDomain": zod.string().nullable()
+}),
+  "database": zod.object({
+  "name": zod.string(),
+  "role": zod.string()
+}),
+  "provisioningError": zod.string().nullable(),
+  "invitationSent": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "provisionedAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary Update a company's name, plan, limits, white-label settings, or status
+ */
+export const UpdatePlatformCompanyParams = zod.object({
+  "companyId": zod.coerce.string()
+})
+
+export const updatePlatformCompanyBodyNameMin = 2;
 
 
 
 
 
-export const UpdatePlatformTenantBody = zod.object({
-  "name": zod.string().min(updatePlatformTenantBodyNameMin).optional(),
+export const UpdatePlatformCompanyBody = zod.object({
+  "name": zod.string().min(updatePlatformCompanyBodyNameMin).optional(),
   "plan": zod.enum(['starter', 'professional', 'enterprise']).optional(),
   "memberLimit": zod.number().int().min(1).optional(),
   "requestLimit": zod.number().int().min(1).optional(),
@@ -2230,23 +2300,120 @@ export const UpdatePlatformTenantBody = zod.object({
   "logoUrl": zod.string().nullable(),
   "primaryColor": zod.string().nullable(),
   "customDomain": zod.string().nullable()
-}).optional()
+}).optional(),
+  "status": zod.enum(['active', 'suspended']).optional()
 })
 
-export const UpdatePlatformTenantResponse = zod.object({
+export const UpdatePlatformCompanyResponse = zod.object({
   "id": zod.string(),
   "name": zod.string(),
+  "slug": zod.string(),
+  "status": zod.enum(['provisioning', 'active', 'suspended', 'failed']),
+  "adminName": zod.string(),
+  "adminEmail": zod.string(),
   "plan": zod.enum(['starter', 'professional', 'enterprise']),
   "memberLimit": zod.number().int(),
   "requestLimit": zod.number().int(),
-  "memberCount": zod.number().int(),
-  "requestCount": zod.number().int(),
+  "memberCount": zod.number().int().nullable(),
+  "requestCount": zod.number().int().nullable(),
   "branding": zod.object({
   "logoUrl": zod.string().nullable(),
   "primaryColor": zod.string().nullable(),
   "customDomain": zod.string().nullable()
 }),
+  "database": zod.object({
+  "name": zod.string(),
+  "role": zod.string()
+}),
+  "provisioningError": zod.string().nullable(),
+  "invitationSent": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "provisionedAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary Retry provisioning a company database that failed or stalled
+ */
+export const RetryPlatformCompanyProvisioningParams = zod.object({
+  "companyId": zod.coerce.string()
+})
+
+export const RetryPlatformCompanyProvisioningResponse = zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "slug": zod.string(),
+  "status": zod.enum(['provisioning', 'active', 'suspended', 'failed']),
+  "adminName": zod.string(),
+  "adminEmail": zod.string(),
+  "plan": zod.enum(['starter', 'professional', 'enterprise']),
+  "memberLimit": zod.number().int(),
+  "requestLimit": zod.number().int(),
+  "memberCount": zod.number().int().nullable(),
+  "requestCount": zod.number().int().nullable(),
+  "branding": zod.object({
+  "logoUrl": zod.string().nullable(),
+  "primaryColor": zod.string().nullable(),
+  "customDomain": zod.string().nullable()
+}),
+  "database": zod.object({
+  "name": zod.string(),
+  "role": zod.string()
+}),
+  "provisioningError": zod.string().nullable(),
+  "invitationSent": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "provisionedAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary Send the first admin's invitation again
+ */
+export const ResendPlatformCompanyInvitationParams = zod.object({
+  "companyId": zod.coerce.string()
+})
+
+export const ResendPlatformCompanyInvitationResponse = zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "slug": zod.string(),
+  "status": zod.enum(['provisioning', 'active', 'suspended', 'failed']),
+  "adminName": zod.string(),
+  "adminEmail": zod.string(),
+  "plan": zod.enum(['starter', 'professional', 'enterprise']),
+  "memberLimit": zod.number().int(),
+  "requestLimit": zod.number().int(),
+  "memberCount": zod.number().int().nullable(),
+  "requestCount": zod.number().int().nullable(),
+  "branding": zod.object({
+  "logoUrl": zod.string().nullable(),
+  "primaryColor": zod.string().nullable(),
+  "customDomain": zod.string().nullable()
+}),
+  "database": zod.object({
+  "name": zod.string(),
+  "role": zod.string()
+}),
+  "provisioningError": zod.string().nullable(),
+  "invitationSent": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "provisionedAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary Recent platform administration activity
+ */
+export const ListPlatformAuditEventsResponseItem = zod.object({
+  "id": zod.string(),
+  "companyId": zod.string().nullable(),
+  "companyName": zod.string().nullable(),
+  "actorEmail": zod.string().nullable(),
+  "action": zod.string(),
+  "detail": zod.string().nullable(),
   "createdAt": zod.coerce.date()
 })
+export const ListPlatformAuditEventsResponse = zod.array(ListPlatformAuditEventsResponseItem)
 
 

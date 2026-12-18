@@ -12,8 +12,8 @@
     "dev:services": "docker compose up -d",
     "dev:api": "pnpm --filter @workspace/api-server run dev",
     "dev:web": "pnpm --filter @workspace/flowbuilder run dev",
-    "db:migrate": "pnpm --filter @workspace/db run migrate",
-    "db:generate": "pnpm --filter @workspace/db run generate",
+    "db:migrate": "pnpm --filter @workspace/db run migrate:all",
+    "db:generate": "pnpm --filter @workspace/db run generate && pnpm --filter @workspace/db run generate:control",
     "test": "pnpm --filter @workspace/api-server run test"
   },
   "devDependencies": {
